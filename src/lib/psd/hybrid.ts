@@ -116,6 +116,97 @@ export function ringOffset(
   return { delta: d, residual: res / ks.length };
 }
 
+/** 글자 둘레에서 지켜야 할 그림 레이어 (아이콘·사진 — 문서 폭을 거의 다 덮는 바탕 판은 뺀다) */
+export type GuardObject = { id: number; name: string; b: [number, number, number, number] };
+/** 그림이 망가졌다고 보는 기준: 비교한 픽셀 중 채널 평균 차이가 DAMAGE_PX 를 넘는 비율·개수 */
+export const DAMAGE_PX = 40;
+export const DAMAGE_RATIO = 0.25;
+export const DAMAGE_MIN = 12;
+
+/**
+ * 덮을 모양(shape) 이 닿는 그림 레이어 중, 브라우저 합성(b, 색 보정 뒤)이 원본(a)과 다르게 그린 것 (2026-11-30).
+ * 잴 곳 = 덮을 모양 안에서 글자 픽셀(+효과 폭, exclude)을 뺀 곳 — 원본에도 글자가 없어 그대로 비교되고, 덮으면 바뀌는 바로 그 픽셀이다.
+ * 거기서 다르게 그렸으면 덮을 때 아이콘·사진 일부가 지워지거나 색이 바뀐다 (HUAWEI 문의처: 글자 줄 사이 메일 아이콘, 색상 오버레이+획).
+ * 글자 픽셀을 몰라 exclude 가 모양 전체인 경우는 모양 바로 바깥 band px 에서 잰다.
+ * a·b·shape·exclude 는 영역 e(문서 좌표 왼쪽 위 ex·ey, 폭 w) 기준. skip(x,y) 가 참인 픽셀(원본에 다른 글자가 있는 곳)은 뺀다
+ */
+export function damagedObjects(
+  a: Uint8ClampedArray,
+  b: Uint8ClampedArray,
+  shape: Uint8Array,
+  exclude: Uint8Array,
+  w: number,
+  h: number,
+  ex: number,
+  ey: number,
+  objects: GuardObject[],
+  band = 6,
+  skip?: (x: number, y: number) => boolean,
+  whole?: (o: GuardObject) => boolean,
+): GuardObject[] {
+  const out: GuardObject[] = [];
+  let ring: Uint8Array | null = null;
+  const diff = (k: number) => {
+    const i = k * 4;
+    return (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3 > DAMAGE_PX;
+  };
+  for (const o of objects) {
+    const x0 = Math.max(0, Math.floor(o.b[0]) - ex);
+    const y0 = Math.max(0, Math.floor(o.b[1]) - ey);
+    const x1 = Math.min(w, Math.ceil(o.b[2]) - ex);
+    const y1 = Math.min(h, Math.ceil(o.b[3]) - ey);
+    if (x1 <= x0 || y1 <= y0) continue;
+    // 모양이 그 레이어에 닿아야 덮을 때 영향이 있다
+    let touch = false;
+    for (let y = y0; y < y1 && !touch; y++) for (let x = x0; x < x1; x++) if (shape[y * w + x]) { touch = true; break; }
+    if (!touch) continue;
+    /** 잴 픽셀을 고르는 방법 하나로 센다 → [잰 수, 다른 수] */
+    const count = (pick: (k: number) => boolean): [number, number] => {
+      let n = 0;
+      let bad = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const k = y * w + x;
+        if (!pick(k) || skip?.(x, y)) continue;
+        n++;
+        if (diff(k)) bad++;
+      }
+      return [n, bad];
+    };
+    // 1) 덮을 자리(다른 글자 픽셀 빼고) → 2) 글자 픽셀을 몰라 잴 곳이 없으면 모양 바로 바깥
+    let [n, bad] = count((k) => !!shape[k] && !exclude[k]);
+    if (n < DAMAGE_MIN) {
+      const ring0 = (ring ??= dilate(shape, w, h, band));
+      [n, bad] = count((k) => !!ring0[k] && !shape[k]);
+    }
+    // 3) 글자 둘레에 잴 곳이 없으면(효과 폭이 커 모양이 상자를 다 채움 등) 그 그림 전체에서 잰 결과로 판단
+    if (n < DAMAGE_MIN ? whole?.(o) : bad >= DAMAGE_MIN && bad / n >= DAMAGE_RATIO) out.push(o);
+  }
+  return out;
+}
+
+/**
+ * 그림 한 장 영역 전체에서 브라우저 합성(b)이 원본(a)과 다르게 그렸는지 — 글자 둘레에 잴 곳이 없을 때 쓴다.
+ * 바탕을 일정하게 어둡게·밝게 그린 차이는 hybridBackground 가 보정하므로 채널별 중앙값을 빼고 센다.
+ * skip(k) 가 참인 픽셀(원본에 글자가 있는 곳)은 뺀다. 잴 픽셀이 DAMAGE_MIN 보다 적으면 알 수 없어 false
+ */
+export function objectDiffers(a: Uint8ClampedArray, b: Uint8ClampedArray, n: number, skip: (k: number) => boolean): boolean {
+  const ks: number[] = [];
+  for (let k = 0; k < n; k++) if (!skip(k)) ks.push(k);
+  if (ks.length < DAMAGE_MIN) return false;
+  const med = (c: number) => {
+    const v = ks.map((k) => a[k * 4 + c] - b[k * 4 + c]).sort((x, y) => x - y);
+    return v[v.length >> 1];
+  };
+  const d = [med(0), med(1), med(2)];
+  let bad = 0;
+  for (const k of ks) if ((Math.abs(a[k * 4] - b[k * 4] - d[0]) + Math.abs(a[k * 4 + 1] - b[k * 4 + 1] - d[1]) + Math.abs(a[k * 4 + 2] - b[k * 4 + 2] - d[2])) / 3 > DAMAGE_PX) bad++;
+  return bad >= DAMAGE_MIN && bad / ks.length >= DAMAGE_RATIO;
+}
+
+/** 그림을 지키려고 이미지로 남긴 글자의 이유 (bakeHint — 결과의 「이미지에 남긴 글자」에 그대로 보임) */
+export const guardHint = (objs: GuardObject[]) =>
+  `겹친 그림(${objs.slice(0, 2).map((o) => `${o.name} #${o.id}`).join(', ')})을 글자 뺀 배경이 원본과 다르게 그려, 그림이 망가지지 않게 원본 그대로 남김`;
+
 /** 텍스트 레이어의 Photoshop 글자 픽셀 (문서 좌표 left·top) */
 export type Glyph = { canvas: OffscreenCanvas; left: number; top: number };
 
@@ -152,13 +243,17 @@ export function ringDiff(a: Uint8ClampedArray, b: Uint8ClampedArray, area: Rect,
  * glyphOf 가 그 텍스트 레이어의 글자 픽셀을 주면, 사각형 전체가 아니라 **글자 모양 + glyphPad** 만 덮는다 (2026-11-30).
  * 사각형으로 덮으면 같은 글자 상자 안의 아이콘·효과(메일 아이콘 색상 오버레이 등)까지 브라우저가 근사로 다시 그린 색이 되어
  * 원본과 색이 달라지고, 이미지로 남긴 글자(📞 등)를 원본에서 잘라 얹으면 둘레에 네모 경계가 보였다 (게시판 HUAWEI 문의처).
+ *
+ * objects(아이콘·사진 레이어)를 주면, 덮을 모양이 닿는 그림을 브라우저가 원본과 다르게 그렸는지 damagedObjects 로 잰다.
+ * 다르게 그렸으면 그 글자는 덮지 않는다 (원본 합성 그대로 = 그림 온전) → guarded 로 알려 codegen 이 그 글자를 이미지로 남기게 한다 (2026-11-30)
  */
 export function hybridBackground(
   composite: OffscreenCanvas,
   notext: OffscreenCanvas,
   texts: TextInfo[],
   glyphOf?: (t: TextInfo) => Glyph | null,
-): { canvas: OffscreenCanvas; seams: { text: string; diff: number }[] } {
+  objects: GuardObject[] = [],
+): { canvas: OffscreenCanvas; seams: { text: string; diff: number }[]; guarded: { id: number; objects: GuardObject[] }[] } {
   const W = composite.width;
   const H = composite.height;
   const out = new OffscreenCanvas(W, H);
@@ -171,34 +266,75 @@ export function hybridBackground(
   const rects = pairs.map((p) => p.r);
   const cctx = composite.getContext('2d')!;
   const seams: { text: string; diff: number }[] = [];
-  rects.forEach((r, i) => {
+  const guarded: { id: number; objects: GuardObject[] }[] = [];
+  // 1차: 글자마다 덮을 모양(shape)·원본에 글자가 있는 픽셀(glyphArea)을 구하고, 문서 전체 「글자 픽셀 지도」(docGlyph)를 만든다.
+  // 그림 망가짐 검사는 다른 글자의 상자 전체가 아니라 실제 글자 픽셀만 뺀다 — 큰 제목 상자 안의 작은 기호(×)도 잴 수 있고,
+  // 원본의 다른 글자 픽셀을 그림이 망가진 것으로 잘못 세지 않는다 (2026-11-30 HUAWEI 메인 제목)
+  const docGlyph = objects.length ? new Uint8Array(W * H) : null;
+  const masks = rects.map((r, i) => {
     const e: Rect = [Math.max(0, r[0] - FEATHER), Math.max(0, r[1] - FEATHER), Math.min(W, r[2] + FEATHER), Math.min(H, r[3] + FEATHER)];
     const w = e[2] - e[0];
     const h = e[3] - e[1];
-    const tmp = new OffscreenCanvas(w, h);
-    const tc = tmp.getContext('2d')!;
-    tc.drawImage(notext, e[0], e[1], w, h, 0, 0, w, h);
     // 덮을 모양 (0/1): 글자 픽셀이 있으면 글자 모양 + glyphPad, 없거나 비었으면 사각형 r
     let shape: Uint8Array | null = null;
+    /** 원본에 글자(·효과)가 있어 비교할 수 없는 픽셀 — 그림 망가짐 검사에서 뺀다 */
+    let glyphArea: Uint8Array | null = null;
     const g = glyphOf?.(live[i]);
     if (g) {
       const gc = new OffscreenCanvas(w, h).getContext('2d')!;
       gc.drawImage(g.canvas, g.left - e[0], g.top - e[1]);
-      const raw = alphaMask(gc.getImageData(0, 0, w, h).data, w, h);
-      if (raw.some((v) => v)) shape = dilate(raw, w, h, glyphPad(live[i]));
+      const gd = gc.getImageData(0, 0, w, h).data;
+      const raw = alphaMask(gd, w, h);
+      if (raw.some((v) => v)) {
+        shape = dilate(raw, w, h, glyphPad(live[i]));
+        // 알파가 아주 낮은 안티앨리어싱 가장자리도 원본에선 글자 색이 섞여 있다 → 0 초과로 잡고 효과 폭 + 1px 넓힌다
+        if (docGlyph) glyphArea = dilate(alphaMask(gd, w, h, 0), w, h, Math.ceil(fxSpread(live[i])) + 1);
+      }
     }
     const box = new Uint8Array(w * h);
     for (let y = r[1] - e[1]; y < r[3] - e[1]; y++) box.fill(1, y * w + (r[0] - e[0]), y * w + (r[2] - e[0]));
     if (!shape) shape = box;
+    if (!glyphArea) glyphArea = shape;
+    if (docGlyph) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (glyphArea[y * w + x]) docGlyph[(y + e[1]) * W + x + e[0]] = 1;
+    return { e, w, h, shape, glyphArea, box };
+  });
+  // 그림 전체 비교 (글자 둘레에 잴 곳이 없을 때) — 그림마다 한 번만
+  const nctx = notext.getContext('2d')!;
+  const wholeCache = new Map<number, boolean>();
+  const wholeDiffers = (o: GuardObject) => {
+    let v = wholeCache.get(o.id);
+    if (v == null) {
+      const x0 = Math.max(0, Math.floor(o.b[0]));
+      const y0 = Math.max(0, Math.floor(o.b[1]));
+      const x1 = Math.min(W, Math.ceil(o.b[2]));
+      const y1 = Math.min(H, Math.ceil(o.b[3]));
+      const ow = x1 - x0;
+      v = ow > 0 && y1 > y0 && objectDiffers(cctx.getImageData(x0, y0, ow, y1 - y0).data, nctx.getImageData(x0, y0, ow, y1 - y0).data, ow * (y1 - y0), (k) => !!docGlyph![(y0 + Math.floor(k / ow)) * W + x0 + (k % ow)]);
+      wholeCache.set(o.id, v);
+    }
+    return v;
+  };
+  rects.forEach((_r, i) => {
+    const { e, w, h, shape, glyphArea, box } = masks[i];
+    const tmp = new OffscreenCanvas(w, h);
+    const tc = tmp.getContext('2d')!;
+    tc.drawImage(notext, e[0], e[1], w, h, 0, 0, w, h);
     // 브라우저 합성 색 보정: 「원본 − 브라우저 합성」 차이(중앙값)를 더한다 (바탕 판을 일정하게 어둡게 그린 경우 등).
     // 차이는 글자에서 떨어진 사각형 바깥 고리에서 잰다 — 글자 바로 옆은 원본 글자의 희미한 번짐이 섞여 보정이 틀어지고 글자 모양 얼룩이 남았다
     const cData = cctx.getImageData(e[0], e[1], w, h).data;
     const nImg = tc.getImageData(0, 0, w, h);
-    const { delta, residual } = ringOffset(cData, nImg.data, box, w, h, 3, (x, y) => rects.some((o, j) => j !== i && inside(x + e[0], y + e[1], o)));
+    const others = (x: number, y: number) => rects.some((o, j) => j !== i && inside(x + e[0], y + e[1], o));
+    const { delta, residual } = ringOffset(cData, nImg.data, box, w, h, 3, others);
     if (Math.abs(delta[0]) + Math.abs(delta[1]) + Math.abs(delta[2]) >= 6) {
       const px = nImg.data;
       for (let k = 0; k < w * h; k++) for (let c = 0; c < 3; c++) px[k * 4 + c] += delta[c];
       tc.putImageData(nImg, 0, 0);
+    }
+    // 덮으면 아이콘·사진이 망가지는 글자는 덮지 않고 원본 그대로 둔다 (그림 온전, 글자는 codegen 이 이미지로 남김)
+    const hurt = objects.length ? damagedObjects(cData, nImg.data, shape, glyphArea, w, h, e[0], e[1], objects, 6, (x, y) => !!docGlyph![(y + e[1]) * W + x + e[0]], wholeDiffers) : [];
+    if (hurt.length) {
+      guarded.push({ id: live[i].id, objects: hurt });
+      return;
     }
     // 마스크: 모양을 반 페더만큼 흐리게 → 안쪽은 불투명, 가장자리에서 원본과 섞임
     const id = new ImageData(w, h);
@@ -215,5 +351,5 @@ export function hybridBackground(
     // 보정하고도 경계 색이 많이 다르면(무늬·그라데이션 위 글자) 경계가 보일 수 있다
     if (residual > RING_WARN) seams.push({ text: live[i].text.replace(/\s+/g, ' ').trim().slice(0, 15), diff: Math.round(residual) });
   });
-  return { canvas: out, seams };
+  return { canvas: out, seams, guarded };
 }

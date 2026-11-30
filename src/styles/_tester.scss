@@ -181,6 +181,24 @@
     &:focus-visible { outline: 2px solid var(--indigo-8); outline-offset: -2px; }
   }
   &__pick { min-width: 6.5rem; }
+  // 글자 크기 칸 (px, 직접 입력 + ▼ 목록) — 겉모양은 글꼴 상자와 같은 .sel.sel--sm, 목록도 .sel__list
+  &__size {
+    gap: 0.25rem;
+    min-width: 0;
+    padding-right: 0.25rem;
+    cursor: text;
+    &:focus-within { outline: 2px solid var(--indigo-8); outline-offset: -1px; } // .sel 열림·초점(%focus)과 같게
+    &.is-off { background: var(--slate-a2); color: var(--slate-a11); border-color: var(--slate-a6); cursor: not-allowed; }
+    input { width: 3.5rem; height: 100%; padding: 0; border: 0; background: transparent; font: inherit; color: var(--slate-12); outline: none; appearance: textfield; -moz-appearance: textfield; }
+    input::placeholder { color: var(--slate-a9); }
+    input:disabled { cursor: not-allowed; }
+    // 숫자 칸의 위·아래 화살표는 숨긴다 (좁은 칸에서 숫자를 가림) — 키보드 화살표로는 여전히 바뀐다
+    input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+  }
+  &__unit { color: var(--slate-a10); }
+  &__size-btn { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; background: transparent; cursor: pointer; &:hover:not(:disabled) { background: var(--slate-a3); } &:disabled { cursor: not-allowed; } }
+  // 목록 — Popover 는 Select 의 높이 변수를 안 주므로 직접 높이 제한 + 스크롤
+  &__sizes { min-width: var(--radix-popover-trigger-width, 8rem); max-height: none; .sel__viewport { max-height: 320px; overflow-y: auto; scrollbar-width: none; &::-webkit-scrollbar { display: none; } } .sel__opt { width: 100%; border: 0; background: transparent; font: inherit; text-align: left; } .sel__opt:hover, .sel__opt:focus-visible { background: var(--slate-a3); } }
   &__link {
     display: inline-flex;
     gap: 2px;

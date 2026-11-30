@@ -47,7 +47,7 @@ export interface EditorOptions {
   designMode: boolean;
 }
 
-type Op =
+export type Op =
   /** 태그를 통째로 지운다 (keep 이 참이면 남김) */
   // lucy: 네이버 Lucy XSS 필터 방식 — 태그 자리에 <!-- Not Allowed Tag Filtered --> 주석을 남기고 원래 태그는 글자(&lt;…&gt;)로 바꾼다
   | { kind: 'tag'; tags: string[]; keep?: (el: Element) => boolean; what: string; ev: Evidence; strict?: boolean; design?: boolean; lucy?: boolean }

@@ -4,7 +4,7 @@ import { initializeCanvas, readPsd, type Layer, type Psd } from 'ag-psd';
 import type { Tile } from '../../../shared/types';
 import { extractSummary, isUsable } from './extract';
 import { isBlank, pixelsToCanvas, renderDocument } from './composite';
-import { hybridBackground } from './hybrid';
+import { guardHint, hybridBackground, type GuardObject } from './hybrid';
 import { encodeJpegUnder } from './jpeg444';
 import type { CutResult, WorkerIn, WorkerOut } from './protocol';
 
@@ -100,12 +100,36 @@ self.onmessage = async (e: MessageEvent<WorkerIn>) => {
         // 원본 합성이 있으면 글자 뺀 배경도 원본을 기본으로 하고, 텍스트 자리만 브라우저 합성으로 덮는다 (hybrid.ts, 2026-11-27)
         // 글자 픽셀(Photoshop 이 그린 텍스트 레이어 래스터)을 주면 글자 모양만 덮는다 — 같은 상자 안 아이콘·효과는 원본 색 유지 (2026-11-30)
         const p0 = psd;
-        const hy = hybridBackground(compositeCanvas, notextCanvas, summary.texts, (t) => {
-          const l = findLayer(p0.children, t.id);
-          const canvas = l?.imageData ? pixelsToCanvas(l.imageData) : null;
-          return canvas && l ? { canvas, left: l.left ?? 0, top: l.top ?? 0 } : null;
-        });
+        // 지킬 그림 = 아이콘·사진 (픽셀·스마트 오브젝트·도형·칠 레이어). 문서 폭을 거의 다 덮는 바탕 판은 빼고 아래 경계 경고로 알린다
+        // — 바탕 판까지 지키면 그 위 글자가 모두 이미지가 되어 검색·AI 가 못 읽는다 (마크업 목적 SEO·GEO·AEO)
+        const W0 = summary.width;
+        const objects: GuardObject[] = summary.layers
+          .filter((l) => ['pixel', 'smartObject', 'shape', 'fill'].includes(l.kind) && l.b[2] > l.b[0] && l.b[3] > l.b[1] && l.b[2] - l.b[0] < W0 * 0.9)
+          .map((l) => ({ id: l.id, name: l.name, b: l.b }));
+        const hy = hybridBackground(
+          compositeCanvas,
+          notextCanvas,
+          summary.texts,
+          (t) => {
+            const l = findLayer(p0.children, t.id);
+            const canvas = l?.imageData ? pixelsToCanvas(l.imageData) : null;
+            return canvas && l ? { canvas, left: l.left ?? 0, top: l.top ?? 0 } : null;
+          },
+          objects,
+        );
         notextCanvas = hy.canvas;
+        // 덮으면 아이콘·사진이 망가지는 글자 → 원본 그대로 두었으니 그 글자는 이미지로 남긴다 (codegen autoKeep 이 bakeHint 를 읽음)
+        for (const g of hy.guarded) {
+          const t = summary.texts.find((x) => x.id === g.id);
+          if (t && !t.bakeHint) t.bakeHint = guardHint(g.objects);
+        }
+        if (hy.guarded.length)
+          summary.warnings.push(
+            `아이콘·사진 ${new Set(hy.guarded.flatMap((g) => g.objects.map((o) => o.id))).size}개가 글자를 지우면 원본과 다르게 그려져(효과·혼합 모드 등), 겹친 글자 ${hy.guarded.length}개를 원본 그대로 이미지로 남겼습니다: ${hy.guarded
+              .slice(0, 4)
+              .map((g) => `"${(summary.texts.find((x) => x.id === g.id)?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 12)}"(${g.objects[0].name})`)
+              .join(', ')}${hy.guarded.length > 4 ? ' …' : ''}`,
+          );
         // 조정 레이어·표준 외 혼합 모드·못 그리는 효과는 이제 글자 둘레에서만 문제가 된다 → 그 경우는 아래 경계 경고가 잡으므로 일반 경고는 뺀다
         summary.warnings = summary.warnings.filter((w) => !/^조정 레이어 \d+개|^표준 외 혼합모드|^"글자 뺀 배경"에 못 그리는 효과/.test(w));
         if (hy.seams.length)

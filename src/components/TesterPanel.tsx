@@ -10,7 +10,8 @@ import { readLocal, writeLocal } from '../lib/util';
 import { useCopy } from '../lib/clipboard';
 import { useFrameHeight } from '../lib/useFrameHeight';
 import { CheckField, Fold, Seg, Tip } from './ui';
-import { EdsimGrip, SeEditorView, SeToolbar, type SeApi } from './SeEditor';
+import { EdsimGrip, SeEditorView, SeToolbar, type SeActive, type SeApi } from './SeEditor';
+import { historyKey, useEditHistory } from '../lib/useEditHistory';
 import Select from './Select';
 import TesterJobPicker from './TesterJobPicker';
 import type { Job } from '../lib/jobs';
@@ -109,6 +110,7 @@ export default function TesterPanel({
   const [undo, setUndo] = useState<{ input: string; source: TesterSource | null; after: string } | null>(null);
   const replaceInput = (next: string) => {
     setUndo({ input, source, after: next });
+    setHistKey((k) => k + 1);
     setInput(next);
     setSource(null);
   };
@@ -153,7 +155,10 @@ export default function TesterPanel({
   // Editor 탭에서 고친 HTML 은 미리보기용 그림 주소를 원래 서버 주소로 되돌려 입력 칸에 넣는다 (불러온 결과는 그대로 이어서 씀)
   const unlocalize = (h: string) => (source ? source.images.reduce((acc, [from, to]) => acc.split(to).join(from), h) : h);
   const seApi = useRef<SeApi>(null);
-  const [seActive, setSeActive] = useState<Record<string, boolean>>({});
+  // 되돌리기·다시 실행 — 다른 글을 불러오면(작업·파일·예시·비우기) 기록을 비운다
+  const [histKey, setHistKey] = useState(0);
+  const history = useEditHistory(input, setInput, histKey);
+  const [seActive, setSeActive] = useState<SeActive>({});
   const capture = sim?.mobile.mode === 'capture';
   // 그림 수만큼 전체 HTML 을 나눴다 붙이므로 결과가 바뀔 때만 (입력·마우스 올림으로 다시 그릴 때마다 하지 않게)
   const shown = useMemo(() => (sim ? localize(marks ? sim.annotated : sim.html) : ''), [sim, marks, source]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -163,6 +168,7 @@ export default function TesterPanel({
 
   const loadCurrent = () => {
     if (!current) return;
+    setHistKey((k) => k + 1);
     setInput(current.html);
     setSource(current);
     setEditorId(current.editor);
@@ -177,6 +183,7 @@ export default function TesterPanel({
     try {
       const src = await onPick(job);
       if (!src) throw new Error('저장된 HTML이 없는 작업입니다.');
+      setHistKey((k) => k + 1);
       setInput(src.html);
       setSource(src);
       setEditorId(src.editor);
@@ -202,6 +209,7 @@ export default function TesterPanel({
   const openFile = async (f: File) => {
     const t = await f.text();
     // Pagefy 결과 HTML 파일이면 복사 구간만
+    setHistKey((k) => k + 1);
     setInput(copySection(t));
     setSource(null);
   };
@@ -289,6 +297,7 @@ export default function TesterPanel({
               enabled={tab === 'editor'}
               active={seActive}
               common={!godo}
+              history={history}
               onGoEditor={() => {
                 setTab('editor');
                 if (input.trim()) setDesignMode(true); // 아래 Editor 탭 단추와 같게 (저장 때 URL 자동 링크 표시)
@@ -305,10 +314,11 @@ export default function TesterPanel({
                     setInput(e.target.value);
                     setSource(null);
                   }}
+                  onKeyDown={(e) => historyKey(e, history)}
                   aria-label="붙여넣을 HTML"
                 />
               )}
-              {tab === 'editor' && <SeEditorView ref={seApi} html={localize(input)} p={p} onEdit={(h) => setInput(unlocalize(h))} onActive={setSeActive} />}
+              {tab === 'editor' && <SeEditorView key={history.jump} ref={seApi} html={localize(input)} p={p} onEdit={(h) => setInput(unlocalize(h))} onActive={setSeActive} history={history} />}
               {tab === 'text' && <pre className="edsim__text">{textOnly(input) || '(글자 없음)'}</pre>}
             </div>
             <div className="edsim__modes" role="tablist" aria-label="에디터 모드">
@@ -371,7 +381,7 @@ export default function TesterPanel({
               </Button>
             )}
             {undo && input === undo.after && (
-              <Button type="button" size="sm" variant="soft" onClick={() => { setInput(undo.input); setSource(undo.source); setUndo(null); }}>
+              <Button type="button" size="sm" variant="soft" onClick={() => { setHistKey((k) => k + 1); setInput(undo.input); setSource(undo.source); setUndo(null); }}>
                 되돌리기
               </Button>
             )}
