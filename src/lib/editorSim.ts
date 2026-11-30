@@ -3,6 +3,7 @@
 // 표를 고치면 여기도 맞춘다 (폭은 shared/markets.ts · shared/width.ts 를 그대로 쓴다). 실제 에디터 코드가 아니므로 첫 등록은 사람이 확인한다 (규칙 9절).
 import { MARKETS, normMarket, type Market } from '../../shared/markets';
 import { GODO_MAX_W, godoCap } from '../../shared/width';
+import { PRETENDARD_CSS_URL } from './fontLock';
 
 /** 고도몰 폭 안내 — 게시판 글은 최대 980px (규칙 7-2-2), 상품 상세는 860px (7-2) */
 export function godoWidthNote(target?: 'board') {
@@ -315,8 +316,9 @@ export const EDITORS: EditorProfile[] = [
       NEG_PAD_CHECK,
     ],
     notes: [
-      // 2026-11-26 사용자 요청으로 압축 — 자세한 근거는 규칙 원본(pagefy.md 7-4 표)에 그대로 있다
-      'SmartEditor 2.10 이지만 고도몰은 태그 제거 필터를 빼고 씁니다 — 어느 탭에서 저장해도 <style>·class·aria·iframe·script 가 남습니다 [소스·시험]. 전역 필터는 미확인.',
+      // 2026-11-26 사용자 요청으로 압축 — 자세한 근거는 규칙 원본(pagefy-openmarket.md 7-4 표)에 그대로 있다
+      'SmartEditor 2.10 이지만 고도몰은 태그 제거 필터를 빼고 씁니다 — 상품 상세는 어느 탭에서 저장해도 <style>·class·aria·iframe·script 가 남습니다 [소스·시험].',
+      '단, 게시판 글은 저장할 때 서버가 <style> 을 지우고 CSS 를 글자로 남깁니다 (그 안 URL 은 자동 링크) — class·role·인라인 style 은 남음 [시험 2026-11-30]. 그래서 Pagefy 게시판 결과는 <style> 없이 인라인 style 만 씁니다 (7-2-2). 이 흉내는 상품 상세 기준입니다.',
       '저장할 때 HTML 을 다시 정리합니다 (닫는 태그·tbody 추가, 빈 <p> 삭제). Editor 탭에서 저장하면 URL 이 자동 링크가 됩니다 [시험].',
       '다시 열면 Editor 탭으로 열려 <font> 가 <span> 으로 바뀝니다 — 고칠 때는 결과를 HTML 탭에 통째로 다시 붙여넣으세요. 에디터로 올리는 이미지는 webp 불가 [소스].',
       '미리보기에 아이티켓·온코어 스킨 CSS 를 걸었습니다 (h3 숨김·p 회색·img 폭 100% 등) [관찰]. 온코어는 iframe 높이가 auto 로 바뀌니 height 를 지정하세요. 휴대폰 상세 폭 323~332px.',
@@ -959,7 +961,9 @@ export function previewDoc(html: string, p: EditorProfile, opt: { mobile: boolea
   // 바깥 배경: 상세 HTML 이 칠하지 않은 곳은 모두 체크무늬 (모바일 양옆 스킨 여백 포함 — 흰 띠 없이, 2026-11-26 사용자).
   // transparent = 문서는 칠하지 않고 바깥(에디터 테스트 판의 같은 체크무늬)이 비치게 — 판과 무늬가 어긋나지 않도록
   const bg = opt.transparent ? 'html,body{background:transparent}' : `html,body{${CHECKER_BG}}`;
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+  // 고도몰 게시판 글(인라인, <style> 없음)은 쇼핑몰 스킨이 불러 둔 Pretendard 를 쓴다 (규칙 7-2-2) → 미리보기도 스킨처럼 불러 둔다 (없으면 대체 글꼴로 넓게 그려져 넘쳐 보임)
+  const skinFont = p.group === '고도몰' && !/<style[\s>]/i.test(html) ? `<link rel="stylesheet" href="${PRETENDARD_CSS_URL}">` : '';
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">${skinFont}
 <style>html,body{margin:0}body{padding:0 ${pad}px;font:14px/1.5 'Malgun Gothic','Apple SD Gothic Neo',sans-serif;color:#333;word-break:keep-all}
 .pf-shell{width:${area}px;max-width:100%;margin:0 auto}${p.skinCss ?? ''}${opt.mobile ? (p.skinMobileCss ?? '') : (p.skinPcCss ?? '')}${bg}${marks}${fixed}</style></head>
 <body><div class="pf-shell">${wrap[0]}${body}${wrap[1]}</div></body></html>`;

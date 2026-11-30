@@ -4,7 +4,7 @@
 //  - 섹션 = [글자 뺀 배경 + 글자 상자 행] 블록과 [사진 <img alt>] 블록을 위에서부터 쌓는다
 //  - 글자 상자: 규칙 4-1 (줄 상자 위쪽 = 기준선 − (행간/2 + 0.35×크기), 줄마다 다른 행간, 문단 간격, 끝 공백 보존)
 //  - 세로가 겹치는 상자끼리 한 줄(고도몰 flex / 오픈마켓 table)로 묶는다
-//  - 고도몰: 모든 크기 calc(N * var(--u)) (7-5), 스타일은 <style> 클래스 + 인라인 / 오픈마켓: 인라인·px 고정 (7-3)
+//  - 고도몰: 모든 크기 calc(N * var(--u)) (7-5), 스타일은 <style> 클래스 + 인라인 (게시판 글은 assemble 이 전부 인라인으로 옮김 — 7-2-2, boardInline.ts) / 오픈마켓: 인라인·px 고정 (7-3)
 import { type GenerateMeta, type GodoTarget, type Plan, type PlanBundle, type PlanImage, type PsdSummary, type TextInfo, type TextRun, imageBaseUrl } from '../../shared/types';
 import { godoRootCss } from '../../shared/width';
 import { MARKETS, marketWidth, normMarket, type MarketSpec } from '../../shared/markets';
@@ -32,7 +32,7 @@ const fxConverted = (t: TextInfo, f: string) =>
   (f === 'stroke' && !!t.stroke) ||
   (f === 'outerGlow' && !!t.glow) ||
   (f === 'gradientOverlay' && (!!t.gradient || (!!t.overlay && t.overlay.opacity >= 0.99)));
-const FALLBACK_FAMILY = "-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif";
+export const FALLBACK_FAMILY = "-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Noto Sans KR','Malgun Gothic',sans-serif";
 
 export interface KeptText {
   id: number;
@@ -136,6 +136,36 @@ interface Ctx {
   scale: number;
   /** 탭 간격 (PSD px) */
   tabStop: number;
+  /** 배지 글자 (텍스트 id → 감싼 도형 가로 범위) — 도형 가운데 기준으로 맞춘다 (badgeMap, 규칙 4-1) */
+  badges?: Map<number, { x0: number; x1: number }>;
+}
+
+/**
+ * 배지 글자: 한 줄 글자를 딱 감싸는 작은 도형(알약·라벨 배경) 위의 글자 (2026-11-30, HUAWEI 프로모션 9곳).
+ * 화면 글꼴이 PSD 보다 조금만 넓어도 왼쪽 정렬 글자는 오른쪽으로만, 가운데 정렬 글자도 상자를 넘치면 오른쪽으로만 밀려
+ * 도형 밖으로 나가고 가운데가 안 맞는다 → 글자 가운데 기준 + 상자 폭 = 도형 폭으로 내서 넘쳐도 양쪽으로 고르게 퍼지게 한다.
+ * 조건: 도형이 글자를 감싸고(1px 여유), 높이 ≤ 글자 높이 3배·크기 3배, 폭 ≤ 글자 폭 + 크기 6배, 좌우 여백이 거의 같음(차이 ≤ max(8px, 평균의 절반))
+ */
+export function badgeMap(summary: PsdSummary): Map<number, { x0: number; x1: number }> {
+  const out = new Map<number, { x0: number; x1: number }>();
+  const shapes = summary.layers.filter((l) => l.kind === 'shape' || l.kind === 'fill' || l.kind === 'pixel');
+  for (const t of summary.texts) {
+    if (!t.text.trim() || t.lines.filter((l) => l.trim()).length !== 1) continue;
+    const th = t.b[3] - t.b[1];
+    const tw = t.b[2] - t.b[0];
+    const hits = shapes.filter(
+      (l) =>
+        l.b[0] <= t.b[0] + 1 && l.b[2] >= t.b[2] - 1 && l.b[1] <= t.b[1] + 1 && l.b[3] >= t.b[3] - 1 &&
+        l.b[3] - l.b[1] <= Math.max(th * 3, t.size * 3) && l.b[2] - l.b[0] <= tw + t.size * 6 && l.b[2] - l.b[0] < summary.width * 0.8,
+    );
+    if (!hits.length) continue;
+    const l = hits.reduce((a, b) => ((b.b[2] - b.b[0]) * (b.b[3] - b.b[1]) < (a.b[2] - a.b[0]) * (a.b[3] - a.b[1]) ? b : a));
+    const padL = t.b[0] - l.b[0];
+    const padR = l.b[2] - t.b[2];
+    if (Math.abs(padL - padR) > Math.max(8, (padL + padR) / 4)) continue; // 한쪽에 치우친 글자(아이콘 옆 라벨 등)는 원래 정렬대로
+    out.set(t.id, { x0: l.b[0], x1: l.b[2] });
+  }
+  return out;
 }
 
 /** 색상 오버레이를 글자색에 섞는다 (불투명도 1 이면 오버레이 색 그대로) */
@@ -340,16 +370,21 @@ function textBox(t: TextInfo, ctx: Ctx): Box {
       .join('\n');
   }
 
-  const align = t.align === 'center' ? 'center' : t.align === 'right' ? 'right' : 'left';
   // 상자 텍스트인데 줄바꿈 위치를 못 쟀으면 브라우저가 상자 폭에서 줄을 바꾸게 둔다 (대체)
   const cssWrap = t.shape === 'box' && !!t.boxWidth && !(t.id in ctx.wraps) && (t.b[3] - t.b[1]) > (lines.length + 0.5) * L;
+  // 배지 글자는 글자 가운데 기준 (badgeMap) — 원래 정렬이 왼쪽이어도 같은 글자 폭이면 같은 자리, 넓어지면 양쪽으로 고르게
+  const badge = !perLine && !cssWrap && lines.length === 1 ? ctx.badges?.get(t.id) : undefined;
+  const align = badge || t.align === 'center' ? 'center' : t.align === 'right' ? 'right' : 'left';
   if (cssWrap) {
     ctx.warnings.push(warn(`상자 텍스트 "${t.text.trim().slice(0, 15)}"의 줄바꿈 위치를 재지 못해 브라우저 줄바꿈에 맡겼습니다 — PSD 와 줄바꿈이 다를 수 있습니다.`));
     height = Math.max(height, Math.round((t.b[3] - t.b[1] - size * 0.7) / L + 1) * L);
   }
   // 줄별 정렬은 포토샵 상자 폭 그대로 (정렬 기준 = 상자 왼쪽·가운데·오른쪽)
-  const width = perLine ? t.boxWidth! : cssWrap ? t.boxWidth! + 2 : Math.max(t.b[2] - t.b[0], 10) + Math.ceil(size * 0.6) + 8; // 글꼴 차이 여유
-  const left = align === 'center' ? t.anchorX - width / 2 : align === 'right' ? t.anchorX - width : t.anchorX;
+  const width0 = perLine ? t.boxWidth! : cssWrap ? t.boxWidth! + 2 : Math.max(t.b[2] - t.b[0], 10) + Math.ceil(size * 0.6) + 8; // 글꼴 차이 여유
+  const width = badge ? Math.max(width0, badge.x1 - badge.x0) : width0;
+  // 배지는 PSD 글자(잉크) 가운데에 맞춘다 — 디자이너가 둔 좌우 여백 차이(몇 px)는 그대로 살린다
+  const cx = badge ? (t.b[0] + t.b[2]) / 2 : t.anchorX;
+  const left = align === 'center' ? cx - width / 2 : align === 'right' ? t.anchorX - width : t.anchorX;
   // 첫 줄 상자 위쪽 = 기준선 − (첫 줄 행간/2 + 0.35 × 첫 줄 크기) (4-1). 첫 줄에 더 큰 글자가 섞이면 그 크기 기준
   const top = t.baseline - (leadAt(0) / 2 + 0.35 * lines[0].size);
   const style: Record<string, string | null> = {
@@ -379,6 +414,15 @@ function textBox(t: TextInfo, ctx: Ctx): Box {
   }
   // 키 자체를 넣지 않는다 — null 이면 오픈마켓 기본값(white-space:nowrap)을 덮어 지워 버림
   if (cssWrap) style['white-space'] = 'normal';
+  // 가운데·오른쪽 정렬 글자가 화면 글꼴 차이로 상자보다 넓어지면 text-align 은 넘친 만큼을 오른쪽으로만 밀어낸다 (CSS: 넘치면 시작 쪽 정렬).
+  // flex 정렬은 넘쳐도 가운데(양쪽 고르게)·오른쪽 끝을 지킨다 → 배지·가격 칸이 기준에서 벗어나지 않게 (2026-11-30, 규칙 4-1)
+  if (!perLine && !cssWrap && align !== 'left') {
+    style.display = 'flex';
+    style['justify-content'] = align === 'center' ? 'center' : 'flex-end';
+    // flex 상자에서는 <span>·<br> 같은 자식 요소가 저마다 칸이 되어 한 줄로 늘어선다 (줄바꿈·섞인 굵기 글자가 깨짐) → 내용을 한 겹 감싸 한 칸으로.
+    // 감싼 칸 안에서는 text-align 이 그대로 물려져 줄마다 가운데·오른쪽 정렬된다
+    if (/<[a-z]/i.test(html)) html = `<span>${html}</span>`;
+  }
   // 포토샵 가짜 기울임 = 기준선을 축으로 10° (2026-11-30 실측, 규칙 4-2). transform 은 자리(흐름)를 바꾸지 않는다.
   // 한 줄일 때만 — 여러 줄이면 줄마다 기준선이 달라 한 축으로 기울이면 아래 줄이 밀린다 (그런 글자는 extract 가 이미지로 보낸다)
   if (t.italic && lines.length === 1 && !cssWrap) {
@@ -558,6 +602,41 @@ export interface Strip {
  * 빈 줄에서 자르고, 띠마다 그 띠의 글자만 alt 로 — 한 장에 섹션 글자를 모두 몰아 넣던 것보다 검색·AI 가 문단·제목을 구분한다.
  * 자르는 줄은 어떤 글자 상자도 지나지 않는 곳만 (그런 곳이 없으면 그 제목은 띠를 나누지 않는다). 이어 붙이면 섹션 이미지와 같다
  */
+/**
+ * 글자 읽는 순서 — 칸(가로로 겹치는 글자 묶음)이 둘 이상 나란하고 그중 하나라도 글자가 둘 이상 쌓여 있으면 칸 구조로 본다.
+ * 여러 칸에 걸친 넓은 글자(칸들 위 제목·아래 안내)는 칸들보다 위면 먼저, 아래면 나중. 칸 구조가 아니면 fallback 순서
+ */
+export function readingOrder(ts: TextInfo[], fallback: (p: TextInfo, q: TextInfo) => number): TextInfo[] {
+  if (ts.length < 3) return [...ts].sort(fallback);
+  const left = Math.min(...ts.map((t) => t.b[0]));
+  const right = Math.max(...ts.map((t) => t.b[2]));
+  const wideOf = (t: TextInfo) => t.b[2] - t.b[0] > (right - left) * 0.5;
+  const narrow = ts.filter((t) => !wideOf(t));
+  // 가로 구간이 겹치거나 글자 높이만큼도 안 떨어진 것끼리 한 칸 — 번호 원과 바로 옆 이름(포트 1 · 전원 버튼)은 한 칸에서 같은 줄로 읽힌다
+  // 기준은 글자 크기(여러 줄 상자 높이가 아니라) — 번호 원~이름 15~16px (ZGX 포트 표) 은 붙고, 카드 사이 41~61px (ZGX Quick Start) 은 나뉘게
+  const sizes = narrow.map((t) => t.size || t.b[3] - t.b[1]).sort((a, b) => a - b);
+  const gap = Math.max(16, (sizes[sizes.length >> 1] ?? 0) * 1.5);
+  const cols: { x0: number; x1: number; items: TextInfo[] }[] = [];
+  for (const t of [...narrow].sort((p, q) => p.b[0] - q.b[0])) {
+    const c = cols.find((k) => t.b[0] < k.x1 + gap && t.b[2] > k.x0 - gap);
+    if (c) {
+      c.items.push(t);
+      c.x0 = Math.min(c.x0, t.b[0]);
+      c.x1 = Math.max(c.x1, t.b[2]);
+    } else cols.push({ x0: t.b[0], x1: t.b[2], items: [t] });
+  }
+  if (cols.length < 2 || !cols.some((c) => c.items.length >= 2)) return [...ts].sort(fallback);
+  const gridTop = Math.min(...narrow.map((t) => t.b[1]));
+  // 칸 안: 위→아래, 세로로 겹치는 같은 줄은 왼→오
+  const byY = (p: TextInfo, q: TextInfo) => (p.b[1] < q.b[3] && q.b[1] < p.b[3] ? p.b[0] - q.b[0] : p.b[1] - q.b[1]);
+  const wide = ts.filter(wideOf).sort(byY);
+  return [
+    ...wide.filter((t) => t.b[1] < gridTop),
+    ...cols.sort((a, b) => a.x0 - b.x0).flatMap((c) => c.items.sort(byY)),
+    ...wide.filter((t) => t.b[1] >= gridTop),
+  ];
+}
+
 export function sectionStrips(
   sec: { y0: number; y1: number },
   st: TextInfo[],
@@ -610,10 +689,12 @@ export function sectionStrips(
     const y0 = ys[i];
     const y1 = ys[i + 1];
     if (y1 - y0 < 1) continue;
-    const inside = st
-      .filter((t) => mid(t) >= y0 && mid(t) < y1)
-      // 제목을 먼저 (좌우로 나란한 제목·본문은 띠를 못 나눠 한 띠에 들어간다 — alt 를 제목부터 읽게), 그다음 위→아래, 왼→오
-      .sort((p, q) => cutLevel(p) - cutLevel(q) || p.b[1] - q.b[1] || p.b[0] - q.b[0]);
+    // 읽는 순서: 칸이 나란한 띠(카드 4칸·포트 번호와 이름·비교 열)는 칸마다 위→아래로 — 줄 단위로 읽으면 제목끼리·설명끼리 붙어 짝이 끊긴다
+    // (2026-11-30 변환 이력 6개 화면 대조: 5개에서 같은 지적). 칸이 아니면 제목을 먼저, 그다음 위→아래, 왼→오
+    const inside = readingOrder(
+      st.filter((t) => mid(t) >= y0 && mid(t) < y1),
+      (p, q) => cutLevel(p) - cutLevel(q) || p.b[1] - q.b[1] || p.b[0] - q.b[0],
+    );
     const alt = inside.map((t) => altOf(t.text)).filter(Boolean).join(' · ');
     const lvls = inside.map((t) => levelOf.get(t.id));
     const level = inside.length && lvls.every((l) => l) ? Math.min(...(lvls as number[])) : undefined;
@@ -667,12 +748,20 @@ export const OPENMARKET_FLUID_WRAPPER = true;
 export const OPENMARKET_SECTION_IMAGE = true;
 
 /** 이미지에 남길 글자 id → 이유: 계획이 고른 것 + 자동(bakeHint·효과·칠 0%·표에 없는 폰트, 오픈마켓은 클리핑된 글자도) */
-export function keepMap(summary: PsdSummary, plan: Plan, openmarket = false): Map<number, string> {
+export function keepMap(summary: PsdSummary, plan: Plan, openmarket = false, board = false): Map<number, string> {
   const m = new Map<number, string>();
   for (const t of summary.texts) {
     const r = autoKeep(t);
     if (r) m.set(t.id, r);
   }
+  // 고도몰 게시판 글은 <style> 이 지워져 웹폰트(@font-face·@import)를 못 불러온다 → 쇼핑몰 스킨이 불러오는 Pretendard 밖의 글꼴은 이미지로 (규칙 7-2-2, 2026-11-30)
+  if (board && !openmarket)
+    for (const t of summary.texts) {
+      if (m.has(t.id) || !t.text.trim()) continue;
+      const fonts = (t.runs?.length ? t.runs.filter((r) => r.text.trim()).map((r) => r.font) : [t.font]).filter(Boolean);
+      const other = [...new Set(fonts.map((f) => webFontOf(f)?.family).filter((f): f is string => !!f && f !== 'Pretendard'))];
+      if (other.length) m.set(t.id, `게시판 글은 웹폰트를 불러올 수 없음(${other.join(', ')}) — <style> 이 지워짐 (7-2-2)`);
+    }
   // 고도몰은 클리핑된 글자를 background-clip:text 로 PSD 색 그대로 칠한다. 오픈마켓 에디터는 그 CSS 를 지울 수 있어 이미지로
   const clipped = clippedTexts(summary);
   if (openmarket) for (const id of clipped) if (!m.has(id)) m.set(id, '클리핑 마스크로 칠한 글자 (오픈마켓은 CSS 로 못 옮김)');
@@ -793,6 +882,7 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
     warnings,
     usedFonts: new Map(),
     tabStop: tabStopPx(summary.dpi),
+    badges: badgeMap(summary),
     scale: omScale,
     u: goodomall
       ? (n) => {
@@ -802,7 +892,9 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
       : (n) => `${r1(n * omScale)}px`, // 오픈마켓: 플랫폼 폭(예: 쿠팡 780)에 맞춰 비율대로 줄인 px
   };
 
-  const keepReason = keepMap(summary, plan, !goodomall);
+  const keepReason = keepMap(summary, plan, !goodomall, meta.target === 'board');
+  // 게시판 글은 쇼핑몰 스킨의 Pretendard 에 기댄다 (7-2-2) — 아이티켓만 실측(100~900), 다른 쇼핑몰은 없으면 대체 글꼴로 줄 폭이 달라져 한 줄 글자가 넘칠 수 있다
+  if (goodomall && meta.target === 'board' && meta.channel !== 'itket') warnings.push(warn(`이 쇼핑몰 게시판 스킨이 Pretendard 를 불러오는지 아직 확인하지 않았습니다 (아이티켓만 확인) — 게시판 글은 <style> 이 지워져 글꼴을 직접 못 불러옵니다. 첫 등록 후 글꼴·줄바꿈을 확인하세요 (7-2-2).`));
   const clipped = goodomall ? clippedTexts(summary) : new Set<number>();
   const usable = summary.texts.filter((t) => t.text.trim() && t.b[2] > t.b[0]);
   const htmlTexts = usable.filter((t) => !keepReason.has(t.id));

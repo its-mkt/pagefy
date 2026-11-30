@@ -302,9 +302,19 @@ export interface PlanRequest {
   summary: PsdSummary;
   tiles: Tile[];
   extra?: string;
-  /** 구조 계획 수정 요청: 지난 계획 응답 원문 + 고칠 내용 */
-  revision?: { previous: string; feedback: string };
+  /** 구조 계획 수정 요청: 지난 계획 응답 원문 + 고칠 내용 (+ 담당자가 붙인 사진, 2026-11-30) */
+  revision?: { previous: string; feedback: string; images?: RevisionImage[] };
 }
+
+/** 수정 요청에 붙인 사진 (결과 미리보기·쇼핑몰 화면 캡처 등) — 브라우저에서 긴 변 REVISION_IMAGE_MAX_PX 이하 JPEG 로 줄인 base64 */
+export interface RevisionImage {
+  data: string;
+  name?: string;
+}
+/** 수정 요청 사진 한도 — 장수·긴 변(Claude 이미지 권장 최대 1568px)·전체 base64 크기 */
+export const REVISION_IMAGE_MAX = 4;
+export const REVISION_IMAGE_MAX_PX = 1568;
+export const REVISION_IMAGE_MAX_B64 = 4 * 1024 * 1024;
 
 /** 계획 단계 결과 (화면이 응답에서 꺼낸 것) — 섹션 요청에 그대로 다시 보낸다 */
 export interface PlanBundle {
@@ -346,6 +356,11 @@ export interface ReviewRequest {
   images: { file: string; kind: string; alt?: string }[];
   /** 코드 재검증 3단계가 찾은 것 (한 줄씩, 단계 key 를 앞에) */
   codeFindings: string[];
+  /**
+   * 화면 대조 (2026-11-30) — 문서를 위에서부터 나눈 구간마다 왼쪽 PSD 원본 · 오른쪽 HTML 렌더를 한 장에 붙인 JPEG (base64, data: 접두사 없음).
+   * y0·y1 = PSD px. 브라우저가 렌더를 찍지 못하면 없다 (그때는 글자 대조만)
+   */
+  shots?: { y0: number; y1: number; image: string }[];
 }
 
 export interface HealthInfo {

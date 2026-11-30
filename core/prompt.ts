@@ -43,13 +43,13 @@ export function buildSystem(rulesText: string): Anthropic.Beta.BetaTextBlockPara
 
 
 const channelFolder = (m: GenerateMeta) => ({ itket: '아이티켓', oncore: '온코어', zbyhp: 'zbyhp', cadkorea: 'cadkorea', openmarket: '오픈마켓' })[m.channel];
-const htmlMode = (m: GenerateMeta) => (m.channel === 'openmarket' ? '7-3 오픈마켓 (섹션 이미지 + 제목 띠, 7-3-1)' : '7-2 고도몰용 (<style> + 고유 접두사)');
+const htmlMode = (m: GenerateMeta) => (m.channel === 'openmarket' ? '7-3 오픈마켓 (섹션 이미지 + 제목 띠, 7-3-1)' : m.target === 'board' ? '7-2-2 고도몰 게시판 (고유 접두사 class + 인라인 style, <style> 없음 — 프로그램이 옮긴다)' : '7-2 고도몰용 (<style> + 고유 접두사)');
 
 function jobBlock(meta: GenerateMeta) {
   return `<job>
 제품명(폴더명): ${meta.productName}
 채널 폴더: ${channelFolder(meta)} (${meta.channel}) → HTML 작성 방식: ${htmlMode(meta)}
-${meta.channel !== 'openmarket' && meta.target === 'board' ? `올릴 곳: 고도몰 게시판 글 (규칙 7-2-2 — 최대 ${GODO_BOARD_MAX_W}px, h1 없음·글 제목 h3, 상품 상세 기준인 h3 숨김·상품명 h1 은 적용하지 않음)\n` : ''}제품슬러그: ${meta.slug} / rev: ${meta.rev} / 작성일: ${meta.date}
+${meta.channel !== 'openmarket' && meta.target === 'board' ? `올릴 곳: 고도몰 게시판 글 (규칙 7-2-2 — 최대 ${GODO_BOARD_MAX_W}px, h1 없음·글 제목 h3, 상품 상세 기준인 h3 숨김·상품명 h1 은 적용하지 않음. 저장할 때 <style> 이 지워져 프로그램이 인라인 style 로 만들고, Pretendard 가 아닌 웹폰트 글자는 이미지로 남긴다)\n` : ''}제품슬러그: ${meta.slug} / rev: ${meta.rev} / 작성일: ${meta.date}
 image_base_url: ${imageBaseUrl(meta)}
 결과 파일: ${meta.productName}.html (이미지: img/)
 </job>`;
@@ -146,7 +146,27 @@ ${extraBlock(req.extra)}
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: 'user', content: [{ type: 'text', text: head }, ...tileBlocks(tiles), { type: 'text', text: planTask(meta), cache_control: { type: 'ephemeral' } }] }];
   if (req.revision) {
     messages.push({ role: 'assistant', content: req.revision.previous });
-    messages.push({ role: 'user', content: `수정 요청:\n${req.revision.feedback}\n\n고친 구조 계획을 같은 두 블록(<plan>, <report>)으로 전체 다시 써 줘.` });
+    const imgs = req.revision.images ?? [];
+    const ask = `수정 요청:\n${req.revision.feedback}\n\n고친 구조 계획을 같은 두 블록(<plan>, <report>)으로 전체 다시 써 줘.`;
+    if (!imgs.length) messages.push({ role: 'user', content: ask });
+    else
+      // 담당자가 붙인 사진 (2026-11-30) — 문제 위치를 보여 주는 캡처. PSD 타일과 헷갈리지 않게 알리고, 구조 계획으로 고칠 수 없는 것은 보고에 적게 한다
+      messages.push({
+        role: 'user',
+        content: [
+          {
+            type: 'text',
+            text: `담당자가 수정 요청과 함께 사진 ${imgs.length}장을 붙였다. PSD 타일이 아니라 결과 미리보기·쇼핑몰 화면 캡처 등으로, 고칠 곳을 보여 주려는 것이다.
+사진에서 가리키는 곳을 위 PSD 타일·<texts> 의 레이어(id·y 위치)와 맞춰 보고 구조 계획(sections·photos·keepInImage·headings)으로 고친다.
+글자 위치·크기·자간·색·배경 색처럼 프로그램이 PSD 값으로 계산하는 것은 구조 계획으로 못 고친다 — 그런 문제는 고친 척하지 말고 보고의 「미검증 항목」에 적는다.`,
+          },
+          ...imgs.flatMap((im, i): Anthropic.Beta.BetaContentBlockParam[] => [
+            { type: 'text', text: `첨부 사진 ${i + 1}/${imgs.length}${im.name ? ` (${im.name.slice(0, 60)})` : ''}` },
+            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: im.data } },
+          ]),
+          { type: 'text', text: ask },
+        ],
+      });
   }
   return messages;
 }
@@ -269,7 +289,7 @@ planFix — 검토만 하지 않고 고친다 (사용자 지시 2026-11-30):
   이미지로 남긴 제목은 제목 태그로 감싼 <img alt="원문"> / 제목이 될 짧은 문구가 없는 섹션(문의처 등)은 h2 없이 섹션 이름 aria-label /
   글자·숫자가 없는 기호 아이콘(📞·×)은 alt 없이 장식.
 - 아래는 이미 알고 있는 것이라 매번 적지 않는다 (2026-11-30 변환 이력 검토: 거의 모든 검토에 똑같이 반복돼 정작 고칠 것을 가렸다):
-  · 게시판 글(7-2-2)에 저장할 때 <style>·class·role 이 남는지 아직 모름 / Pagefy 에 띠·버튼 링크 입력 기능이 없음 / 전화번호 tel 링크 없음
+  · 게시판 글(7-2-2)은 <style> 이 지워져 인라인 style 만 씀(폰트 조각·::selection 없음) / Pagefy 에 띠·버튼 링크 입력 기능이 없음 / 전화번호 tel 링크 없음
   · PSD 에 첫 화면 요약 문장·스펙 표·FAQ·보증·부가세 안내가 없음 (8-3 4항 — 마크업이 아니라 기획 내용이라 PSD 를 고쳐야 함)
   · 오픈마켓 섹션 이미지 방식이라 수치·도표가 alt 로만 전달됨 (7-3-1 1항, 방식의 한계)
   · 처음 올리는 플랫폼이면 실제 상품 페이지에서 확인하라는 안내
@@ -303,5 +323,36 @@ ${req.codeFindings.length ? req.codeFindings.join('\n') : '(없음)'}
 복사 구간 뼈대 (<style>·style·class 는 뺐고 이미지 src 는 파일 이름만):
 ${req.markup}
 </markup>`;
-  return [{ role: 'user', content: [{ type: 'text', text: head }, { type: 'text', text: REVIEW_TASK }] }];
+  const shots = req.shots ?? [];
+  return [{ role: 'user', content: [{ type: 'text', text: head }, ...shotBlocks(shots), { type: 'text', text: shots.length ? `${REVIEW_TASK}\n${VISUAL_TASK}` : REVIEW_TASK }] }];
 }
+
+/** 화면 대조 이미지 (구간마다 왼쪽 PSD · 오른쪽 HTML 렌더) */
+function shotBlocks(shots: NonNullable<ReviewRequest['shots']>): Anthropic.Beta.BetaContentBlockParam[] {
+  if (!shots.length) return [];
+  const out: Anthropic.Beta.BetaContentBlockParam[] = [{ type: 'text', text: `<screens>\n화면 대조 ${shots.length}장 — 각 장의 왼쪽 = PSD 원본(디자인), 오른쪽 = 만든 HTML 을 같은 폭으로 렌더한 화면. 같은 구간(y 는 PSD px)을 같은 배율로 나란히 붙였다.` }];
+  shots.forEach((s, i) => {
+    out.push({ type: 'text', text: `화면 ${i + 1}/${shots.length}: y ${s.y0}~${s.y1}px` });
+    out.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: s.image } });
+  });
+  out.push({ type: 'text', text: '</screens>' });
+  return out;
+}
+
+const VISUAL_TASK = `<visual_task>
+이번 검토에는 <screens> 화면 대조가 있다. 위 기준의 「사진을 보지 못한다」「크기·위치·스킨 CSS 는 판단하지 않는다」는 이 관점에는 적용하지 않는다.
+네 번째 관점을 passes 에 더한다: {"key":"visual","findings":[…]} — 목표는 HTML 이 PSD 와 최대한 똑같이 보이는 것 (사용자 지시 2026-11-30).
+각 장의 왼쪽(PSD)과 오른쪽(HTML)을 비교해 눈에 띄게 다른 곳만 적는다:
+- 글자가 띠·상자·배경 밖으로 넘치거나 잘림, 글자끼리·글자와 그림이 겹침, 같은 글이 두 번 보임(배경에 구운 글자 + HTML 글자)
+- 빠졌거나 깨진 그림(빈칸·깨진 이미지 표시), 사진·배경이 잘리거나 어긋남, 블록 사이 흰 줄·이음매
+- 줄바꿈 위치·글자 크기·굵기·색·기울임·글꼴 모양이 눈에 띄게 다름, 정렬(가운데·오른쪽)이 다름
+- 위아래 위치가 눈에 띄게 밀림 (대략 10px 넘게)
+적는 법:
+- where 에 화면 번호와 위치·글자를 쓴다 (예: 「화면 2 · "왜 HPE 서버 × HUAWEI…" 제목」). <texts> 의 레이어 id 를 알 수 있으면 함께.
+- level: 붙여넣었을 때 글자가 잘리거나 겹쳐 못 읽거나 그림이 빠지면 error, 눈에 띄지만 읽을 수는 있으면 warn, 미세한 차이는 적지 않는다.
+- 안티앨리어싱·1~3px 차이·JPEG 화질 차이·글자 렌더링 질감 차이는 적지 않는다. 실제 쇼핑몰 스킨 여백도 적지 않는다.
+- 구조 계획으로 고칠 수 있는 것은 planFix 에도 넣는다: 사진 띠·섹션 경계가 글자·그림을 자름 → 경계를 옮김 / 로고·장식 글자처럼 그림과 한 몸이라 HTML 글자로는
+  모양을 못 맞추는 글자 → keepInImage 로 (제목·본문·수치는 검색 때문에 이미지로 보내지 않는다 — 8-2 3·4항) / 배경에 구워졌는데 HTML 글자로도 나와 두 번 보임 → keepInImage 정리.
+- 프로그램(코드)만 고칠 수 있는 것(글꼴 폭 차이로 넘침, 줄 위치 계산 등)은 fix 에 「프로그램 수정 필요」라고 쓰고 planFix 에는 넣지 않는다.
+- 다른 곳이 없으면 visual findings 는 [] 로 둔다.
+</visual_task>`;

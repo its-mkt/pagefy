@@ -72,7 +72,7 @@ export function mockPlanOutput(req: PlanRequest): string {
     keepInImage: [],
     headings,
   };
-  const report = `- 원본: ${s.fileName} (${s.width}×${s.height}) / 채널: ${meta.channel}\n- 섹션 ${sections.length}개 (문서 높이를 기계적으로 나눔)${req.revision ? '\n- 수정 요청 받음 — MOCK 은 내용을 바꾸지 않음' : ''}\n- ※ MOCK 모드 예시 결과입니다. Claude 를 부르지 않았습니다.\n- 미검증 항목: 전부`;
+  const report = `- 원본: ${s.fileName} (${s.width}×${s.height}) / 채널: ${meta.channel}\n- 섹션 ${sections.length}개 (문서 높이를 기계적으로 나눔)${req.revision ? `\n- 수정 요청 받음${req.revision.images?.length ? ` (사진 ${req.revision.images.length}장: ${req.revision.images.map((i) => i.name ?? '이름 없음').join(', ')})` : ''} — MOCK 은 내용을 바꾸지 않음` : ''}\n- ※ MOCK 모드 예시 결과입니다. Claude 를 부르지 않았습니다.\n- 미검증 항목: 전부`;
   return `<plan>\n${JSON.stringify(plan, null, 1)}\n</plan>\n<report>\n${report}\n</report>`;
 }
 
