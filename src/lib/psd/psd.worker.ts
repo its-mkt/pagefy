@@ -4,7 +4,8 @@ import { initializeCanvas, readPsd, type Layer, type Psd } from 'ag-psd';
 import type { Tile } from '../../../shared/types';
 import { extractSummary, isUsable } from './extract';
 import { isBlank, pixelsToCanvas, renderDocument } from './composite';
-import { guardHint, hybridBackground, type GuardObject } from './hybrid';
+import { alphaMask, dilate, eraseIcons, guardHint, hybridBackground, patchRects, type GuardObject } from './hybrid';
+import { iconCandidates, iconPad, inlineIconCandidates } from './icons';
 import { encodeJpegUnder } from './jpeg444';
 import type { CutResult, WorkerIn, WorkerOut } from './protocol';
 
@@ -130,6 +131,55 @@ self.onmessage = async (e: MessageEvent<WorkerIn>) => {
               .map((g) => `"${(summary.texts.find((x) => x.id === g.id)?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 12)}"(${g.objects[0].name})`)
               .join(', ')}${hy.guarded.length > 4 ? ' …' : ''}`,
           );
+        // 아이콘 따로 뽑기 (icons.ts): 후보를 빼고 그린 브라우저 합성으로 배경에서 지운다 → codegen 이 ico 이미지로 낸다
+        const cand = iconCandidates(summary.layers, summary.texts, summary.width, summary.height);
+        // 글자 상자 안 공백 자리 아이콘 (icons.ts inlineIconCandidates) — 레이어 아이콘은 같이 지우고, 기호 글자(📞)는 원래 배경에 없다
+        const inline = inlineIconCandidates(summary.layers, summary.texts);
+        const inlineLayers = inline.filter((ic) => ic.ids?.length);
+        if (inline.length) summary.inlineIcons = inline.filter((ic) => !ic.ids?.length);
+        if (cand.length || inlineLayers.length) {
+          const noIcon = renderDocument(p0, { skipText: true, skipIds: new Set([...cand.flatMap((c) => c.ids), ...inlineLayers.flatMap((c) => c.ids!)]) });
+          // 아이콘 레이어 픽셀(+효과 여유) — 상자 안에서 이 밖은 원본과 같아야 지울 수 있다
+          const iconMask = (ic: { ids?: number[] }, e: [number, number, number, number], w: number, h: number) => {
+            const g = new OffscreenCanvas(w, h).getContext('2d')!;
+            let any = false;
+            let pad = 1;
+            for (const id of ic.ids ?? []) {
+              const l = findLayer(p0.children, id);
+              const c = l?.imageData ? pixelsToCanvas(l.imageData) : null;
+              if (!c || !l) return null; // 픽셀을 모르면 안쪽 검사는 건너뛴다
+              g.drawImage(c, (l.left ?? 0) - e[0], (l.top ?? 0) - e[1]);
+              any = true;
+              const info = summary.layers.find((x) => x.id === id);
+              if (info) pad = Math.max(pad, iconPad(info) - 2);
+            }
+            return any ? dilate(alphaMask(g.getImageData(0, 0, w, h).data, w, h, 0), w, h, pad) : null;
+          };
+          const tRects = patchRects(summary.texts, summary.width, summary.height);
+          const er = eraseIcons(notextCanvas, compositeCanvas, noIcon, cand, tRects, iconMask);
+          summary.icons = er.kept;
+          if (inlineLayers.length) {
+            // 지울 자리 = 아이콘 + 효과 여유, 자를 자리(b) = 아이콘 + 획 폭 정도 (옆 글자 「|」 까지 자르지 않게)
+            const fxOf = (ic: (typeof inline)[number]) => Math.max(0, ...(ic.ids ?? []).map((id) => iconPad(summary.layers.find((x) => x.id === id) ?? {}) - 3));
+            const ei = eraseIcons(
+              notextCanvas,
+              compositeCanvas,
+              noIcon,
+              inlineLayers.map((ic) => {
+                const p = 3 + fxOf(ic);
+                return { ...ic, b: [ic.b[0] - p, ic.b[1] - p, ic.b[2] + p, ic.b[3] + p] as [number, number, number, number] };
+              }),
+              tRects,
+              iconMask,
+            );
+            const cut = ei.kept.map((ic) => {
+              const orig = inlineLayers.find((x) => x.ids === ic.ids)!;
+              const p = Math.min(3, 1 + fxOf(orig));
+              return { ...orig, b: [orig.b[0] - p, orig.b[1] - p, orig.b[2] + p, orig.b[3] + p] as [number, number, number, number] };
+            });
+            summary.inlineIcons = [...(summary.inlineIcons ?? []), ...cut];
+          }
+        }
         // 조정 레이어·표준 외 혼합 모드·못 그리는 효과는 이제 글자 둘레에서만 문제가 된다 → 그 경우는 아래 경계 경고가 잡으므로 일반 경고는 뺀다
         summary.warnings = summary.warnings.filter((w) => !/^조정 레이어 \d+개|^표준 외 혼합모드|^"글자 뺀 배경"에 못 그리는 효과/.test(w));
         if (hy.seams.length)

@@ -353,3 +353,86 @@ export function hybridBackground(
   });
   return { canvas: out, seams, guarded };
 }
+
+/**
+ * 따로 뽑을 아이콘을 「글자 뺀 배경」(bg)에서 지운다 (2026-11-30) — 그 자리를 아이콘 없이 그린 브라우저 합성(noIcon)으로 덮는다.
+ * 아이콘 바로 바깥 고리에서 원본과 브라우저 합성의 색 차이(중앙값)를 보정하고, 보정해도 많이 다르면(무늬·사진 위 아이콘, 못 그리는 효과)
+ * 지우지 않고 후보에서 뺀다 → 그 아이콘은 예전처럼 배경에 남는다.
+ * 글자 상자와 겹치는 아이콘은 후보(iconCandidates)에서 이미 빠졌다. 고리 비교에서는 원본에 글자가 있는 자리(textRects)를 뺀다
+ */
+export function eraseIcons<T extends { b: [number, number, number, number] }>(
+  bg: OffscreenCanvas,
+  composite: OffscreenCanvas,
+  noIcon: OffscreenCanvas,
+  icons: T[],
+  textRects: Rect[],
+  iconMask?: (ic: T, e: Rect, w: number, h: number) => Uint8Array | null,
+): { kept: T[]; dropped: { icon: T; why: string }[] } {
+  const W = bg.width;
+  const H = bg.height;
+  const ctx = bg.getContext('2d')!;
+  const cctx = composite.getContext('2d')!;
+  const nctx = noIcon.getContext('2d')!;
+  const kept: T[] = [];
+  const dropped: { icon: T; why: string }[] = [];
+  for (const ic of icons) {
+    const r: Rect = [Math.max(0, Math.floor(ic.b[0])), Math.max(0, Math.floor(ic.b[1])), Math.min(W, Math.ceil(ic.b[2])), Math.min(H, Math.ceil(ic.b[3]))];
+    if (r[2] <= r[0] || r[3] <= r[1]) continue;
+    const e: Rect = [Math.max(0, r[0] - FEATHER), Math.max(0, r[1] - FEATHER), Math.min(W, r[2] + FEATHER), Math.min(H, r[3] + FEATHER)];
+    const w = e[2] - e[0];
+    const h = e[3] - e[1];
+    const box = new Uint8Array(w * h);
+    for (let y = r[1] - e[1]; y < r[3] - e[1]; y++) box.fill(1, y * w + (r[0] - e[0]), y * w + (r[2] - e[0]));
+    const cData = cctx.getImageData(e[0], e[1], w, h).data;
+    const nImg = nctx.getImageData(e[0], e[1], w, h);
+    const { delta, residual } = ringOffset(cData, nImg.data, box, w, h, 3, (x, y) => textRects.some((t) => inside(x + e[0], y + e[1], t)));
+    if (residual > RING_WARN) {
+      dropped.push({ icon: ic, why: `아래 배경을 원본과 같게 못 그림 (차이 ${Math.round(residual)})` });
+      continue;
+    }
+    if (Math.abs(delta[0]) + Math.abs(delta[1]) + Math.abs(delta[2]) >= 6) {
+      const px = nImg.data;
+      for (let k = 0; k < w * h; k++) for (let c = 0; c < 3; c++) px[k * 4 + c] += delta[c];
+    }
+    // 상자 안에서 아이콘 픽셀이 아닌 곳(아이콘 밑 바탕 — 보라색 원 등)도 원본과 같아야 한다. 브라우저가 바탕 도형을 다르게 그리면
+    // (벡터 마스크·효과) 아이콘 상자 바깥 고리는 같아도 안쪽이 달라진다 (2026-11-30 카드뉴스 원 바탕이 네모로 그려짐)
+    const mask = iconMask?.(ic, e, w, h);
+    if (mask) {
+      let n = 0;
+      let bad = 0;
+      const a = cData;
+      const b = nImg.data;
+      for (let y = r[1] - e[1]; y < r[3] - e[1]; y++) for (let x = r[0] - e[0]; x < r[2] - e[0]; x++) {
+        const k = y * w + x;
+        if (mask[k] || textRects.some((t) => inside(x + e[0], y + e[1], t))) continue;
+        n++;
+        if ((Math.abs(a[k * 4] - b[k * 4]) + Math.abs(a[k * 4 + 1] - b[k * 4 + 1]) + Math.abs(a[k * 4 + 2] - b[k * 4 + 2])) / 3 > DAMAGE_PX) bad++;
+      }
+      if (bad >= DAMAGE_MIN && bad / n >= 0.1) {
+        dropped.push({ icon: ic, why: `아이콘 밑 바탕을 원본과 같게 못 그림 (${bad}/${n}px)` });
+        continue;
+      }
+    }
+    // 아이콘 자리 안쪽은 전부 덮고, 바깥 FEATHER px 에서만 원래 배경과 섞는다 (아이콘 가장자리가 남지 않게)
+    const alpha = new Uint8ClampedArray(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const gx = x + e[0];
+      const gy = y + e[1];
+      const dx = Math.max(r[0] - gx, gx - (r[2] - 1), 0);
+      const dy = Math.max(r[1] - gy, gy - (r[3] - 1), 0);
+      const d = Math.max(dx, dy);
+      alpha[y * w + x] = d === 0 ? 255 : Math.max(0, Math.round(255 * (1 - d / (FEATHER + 1))));
+    }
+    const cur = ctx.getImageData(e[0], e[1], w, h);
+    const o = cur.data;
+    const n = nImg.data;
+    for (let k = 0; k < w * h; k++) {
+      const a = alpha[k] / 255;
+      if (!a) continue;
+      for (let c = 0; c < 3; c++) o[k * 4 + c] = Math.round(n[k * 4 + c] * a + o[k * 4 + c] * (1 - a));
+    }
+    ctx.putImageData(cur, e[0], e[1]);
+    kept.push(ic);
+  }
+  return { kept, dropped };
+}

@@ -70,6 +70,8 @@ export interface LayerInfo {
   fx?: string[];
   /** 채우기 레이어 정보 (단색·그라데이션) */
   fill?: string;
+  /** 스마트 오브젝트 원본 파일 이름 (예: free-icon-check.png · GettyImages-1.jpg · logo.ai) */
+  src?: string;
 }
 
 /** 글자 범위 하나 (한 텍스트 레이어 안에서 스타일이 바뀌는 단위) */
@@ -161,6 +163,45 @@ export interface PsdSummary {
   /** mapped: 웹폰트 표에 있음 / bake: 규칙 5절 "이미지로 굽는 폰트" */
   fonts: { name: string; mapped: boolean; bake?: boolean; count: number }[];
   warnings: string[];
+  /** 따로 뽑는 아이콘 (워커가 배경에서 지운 것 — codegen 이 ico 이미지로 낸다, 2026-11-30) */
+  icons?: IconInfo[];
+  /** 글자 상자 안 공백 자리에 놓인 아이콘 (워커가 배경에서 지움 — codegen 이 그 글자 줄 안에 <img> 로 넣는다, 2026-11-30) */
+  inlineIcons?: InlineIcon[];
+}
+
+/** 글자 상자 안 공백 칸에 놓인 아이콘 하나 */
+export interface InlineIcon {
+  /** 아이콘을 품은 글자 레이어 id */
+  host: number;
+  /** 그 글자의 몇째 줄 (줄바꿈 기준, 0부터) */
+  line: number;
+  /** 그 줄 안 공백 칸이 시작하는 글자 위치 */
+  at: number;
+  /** 아이콘 자리 (문서 px) */
+  b: [number, number, number, number];
+  /** 아이콘 레이어 (스마트 오브젝트·픽셀) — 배경에서 지운다 */
+  ids?: number[];
+  /** 아이콘이 기호 글자(📞 등)면 그 글자 레이어 id */
+  textId?: number;
+  name: string;
+  alt: string;
+  ext: 'jpg' | 'png';
+  /** 줄 첫 글자부터 공백 칸 앞까지 글자 폭 (Pretendard 로 잰 px, lsAdjust) — 없으면 줄 안에 넣지 않고 배경에 둔다 */
+  prefix?: number;
+}
+
+/** 따로 뽑는 아이콘 하나 (닿는 레이어 여러 개를 묶은 것일 수 있음) */
+export interface IconInfo {
+  /** 묶인 레이어 id */
+  ids: number[];
+  /** 첫 레이어 이름 (파일명·안내용) */
+  name: string;
+  /** 자를 자리 = 레이어 상자 + 효과 여유 (문서 px) */
+  b: [number, number, number, number];
+  /** 이름으로 알아낸 뜻 (전화·메일·로고 등). 모르면 "" = 장식 */
+  alt: string;
+  /** 저장 형식 — 원본 파일 형식을 따른다 (jpg 원본 → jpg, 그 밖 png) */
+  ext?: 'jpg' | 'png';
 }
 
 /** 미리보기 조각 (Claude 에게 보내는 PSD 렌더 이미지) */
@@ -227,6 +268,10 @@ export interface GenerateMeta {
   board?: string;
   /** 테스트용 작업으로 만든 결과 — 이미지 폴더가 …/_test/<슬러그> (imageFolder). 만들 때의 작업 기록 「테스트용 작업」을 따른다 */
   test?: true;
+  /** 오픈마켓 출력 방식 「글자 섞기」 — 단색 배경 위 글자는 HTML 글자로 (없으면 섹션 이미지만, 규칙 7-3-1 1-2항, 2026-11-30) */
+  omText?: true;
+  /** 게시판 글 마크업 방식 — 기본은 이미지 띠(BOARD_SECTION_IMAGE). 'text' 면 예전 글자 방식 (2026-11-30) */
+  boardMode?: 'text';
 }
 
 export interface GenerateRequest {

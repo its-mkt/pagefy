@@ -557,6 +557,7 @@ export function extractSummary(psd: Psd, fileName: string): PsdSummary {
    * 효과 없는 글자에는 그룹 효과를 글자 효과로 넘긴다 — 치수선+글자 묶음(ZGX "150mm") 처럼 그룹에 획·색을 건 글자가 이미지가 되지 않게 (2026-11-27, 재검증 지적).
    * 옮기지 못하는 값이면 textInfo 가 예전처럼 이미지로 남긴다
    */
+  const linked = new Map((psd.linkedFiles || []).map((f) => [f.id, f.name] as const));
   const walk = (children: Layer[] | undefined, path: string, groupOpacity = 1, groupWhy: string | null = null, maskOwners: Layer[] = [], groupFx: { fx: Layer['effects']; name: string } | null = null) => {
     let baseOk = true; // 클리핑 기준(아래쪽 클리핑 아닌 레이어)이 보이는지 — 숨긴 기준에 클리핑된 레이어는 화면에 안 나온다
     for (const layer of children || []) {
@@ -590,6 +591,11 @@ export function extractSummary(psd: Psd, fileName: string): PsdSummary {
       if (fx) info.fx = fx;
       const fill = fillDesc(layer);
       if (fill) info.fill = fill;
+      // 스마트 오브젝트 원본 파일 이름 — 따로 뽑는 이미지의 확장자를 원본 형식(jpg·png)에 맞춘다 (2026-11-30)
+      if (layer.placedLayer) {
+        const src = linked.get(layer.placedLayer.id);
+        if (src) info.src = src;
+      }
       if (kind === 'adjustment') adjustmentNames.push(name);
       layers.push(info);
 

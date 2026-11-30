@@ -81,6 +81,8 @@ function applyMask(target: OffscreenCanvas, layer: Layer, x0: number, y0: number
 
 export interface RenderOptions {
   skipText: boolean;
+  /** 그리지 않을 레이어 id (따로 이미지로 뽑는 아이콘 — 그 레이어에 클리핑된 레이어도 같이 빠진다, 2026-11-30) */
+  skipIds?: Set<number>;
 }
 
 /** 문서 크기 캔버스에 children 을 아래→위 순서로 그린다 (ag-psd children[0] = 맨 아래) */
@@ -92,6 +94,7 @@ export function renderChildren(psd: Psd, children: Layer[] | undefined, ctx: Ctx
     const clipped: Layer[] = [];
     for (let j = i + 1; j < list.length && list[j].clipping; j++) clipped.push(list[j]);
     if (!isUsable(layer, psd)) continue;
+    if (layer.id != null && opt.skipIds?.has(layer.id)) continue;
     drawLayer(psd, layer, clipped, ctx, opt);
   }
 }

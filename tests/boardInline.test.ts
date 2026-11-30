@@ -10,7 +10,7 @@ const text = (id: number, font: string, extra: Partial<TextInfo> = {}): TextInfo
   ({ id, path: `t${id}`, text: `글자 ${id}`, lines: [`글자 ${id}`], b: [100, 100 * id, 300, 100 * id + 40], font, size: 40, lineHeight: 52, weight: 400, color: '000000', ls: 0, align: 'left', shape: 'point', baseline: 100 * id + 35, lineTop: 100 * id - 5, anchorX: 100, ...extra }) as TextInfo;
 const summary = (texts: TextInfo[], width = 960) => ({ fileName: 'b.psd', width, height: 600, dpi: 72, layers: [], texts, hiddenCount: 0, fonts: [], warnings: [] }) as unknown as PsdSummary;
 const plan = { prefix: 'dp-b', sections: [{ id: 's00', name: '본문', y0: 0, y1: 600 }], images: [], engine: 'code', photos: [], keepInImage: [], headings: { '1': 2 } } as unknown as Plan;
-const meta: GenerateMeta = { productName: 'b', channel: 'itket', slug: 'b', rev: '20261130', publicRoot: 'https://example.com/data/detail', date: '2026-11-30', target: 'board', board: 'event' };
+const meta: GenerateMeta = { productName: 'b', channel: 'itket', slug: 'b', rev: '20261130', publicRoot: 'https://example.com/data/detail', date: '2026-11-30', target: 'board', board: 'event', boardMode: 'text' }; // 글자 방식 검사 (기본은 이미지 띠 — boardStrips.test.ts)
 
 const build = (m: GenerateMeta, texts: TextInfo[]) => {
   const s = summary(texts);
@@ -42,7 +42,12 @@ describe('게시판 글은 <style> 없이 인라인', () => {
   it('class 규칙(-sec·-row·줄 안 칸)이 인라인으로 옮겨지고, 원래 인라인 값이 뒤에 남는다', () => {
     expect(copy).toMatch(/class="dp-b-row"[^>]*style="[^"]*display:flex;align-items:flex-start/);
     // 줄 안 글자: flex:none·nowrap 다음에 원래 글자 크기(calc var)가 와서 이긴다
-    expect(copy).toMatch(/flex:none;white-space:nowrap;[^"]*font-size:calc\(40 \* var\(--u\)\)/);
+    expect(copy).toMatch(/flex:none;white-space:nowrap;[^"]*font-size:calc\(40 \* var\(--u,[\d.]+px\)\)/);
+  });
+
+  it('var(--u) 에는 기본값(PC 최대 폭 배율 px)이 붙는다 — 저장 서버가 --u 만 지워도 크기가 무효가 되지 않게', () => {
+    expect(copy).not.toMatch(/var\(--u\)/);
+    expect(copy).toMatch(/var\(--u,[\d.]+px\)/);
   });
 
   it('미리보기용 Pretendard 는 문서 <head> 에만 (복사 구간에는 없음)', () => {
@@ -77,8 +82,8 @@ describe('상품 상세는 그대로 <style>', () => {
 describe('게시판은 Pretendard 밖 웹폰트 글자를 이미지로', () => {
   it('프리젠테이션 글자 → 이미지(게시판), 상품 상세는 글자', () => {
     const s = summary([text(1, 'Freesentation-5Medium'), text(2, 'Pretendard-Regular')]);
-    expect(keepMap(s, plan, false, true).get(1)).toMatch(/웹폰트/);
-    expect(keepMap(s, plan, false, true).has(2)).toBe(false);
+    expect(keepMap(s, plan, false, true, false).get(1)).toMatch(/웹폰트/);
+    expect(keepMap(s, plan, false, true, false).has(2)).toBe(false);
     expect(keepMap(s, plan).has(1)).toBe(false);
   });
 });
