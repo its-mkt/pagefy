@@ -1034,6 +1034,7 @@ function TrashView({ trash, trashLoading, busy, onTrashClose, onRestore, onPurge
                 </th>
                 <th className="jtable__c-name">제품명</th>
                 <th className="jtable__c-ch">판매처</th>
+                <th className="jtable__c-who">담당</th>
                 <th className="jtable__c-time">지운 때</th>
                 <th className="jtable__c-acts">
                   <span className="sr-only">작업</span>
@@ -1057,6 +1058,12 @@ function TrashView({ trash, trashLoading, busy, onTrashClose, onRestore, onPurge
                     </small>
                   </td>
                   <td className="jtable__c-ch">{groupOf(j)}</td>
+                  {/* 담당 — 변환 내역 표와 같게 (담당자 없으면 만든 사람, 2026-11-30 사용자) */}
+                  <td className="jtable__c-who">
+                    <Tip content={whoTip(j)}>
+                      <span>{whoOf(j) || '—'}</span>
+                    </Tip>
+                  </td>
                   <td className="jtable__c-time">
                     {j.deletedAt ? (
                       <Tip content={when(j.deletedAt)}>
