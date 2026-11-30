@@ -1,4 +1,4 @@
-// 에디터 테스트 (주소 #tester) — HTML 을 고도몰·오픈마켓 상세 에디터에 붙여넣고 저장했을 때의 모양을 미리 본다.
+// 에디터 미리보기 (TesterDialog 모달 — 결과 화면·저장된 결과·변환 이력에서 연다) — HTML 을 고도몰·오픈마켓 상세 에디터에 붙여넣고 저장했을 때의 모양을 미리 본다.
 // 저장 흉내·플랫폼 기준은 src/lib/editorSim.ts (규칙 7-2-1·7-3·7-4 근거). 실제 에디터가 아니므로 첫 등록은 사람이 확인한다
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog } from 'radix-ui';
@@ -31,8 +31,6 @@ export interface TesterSource {
 
 const STORE_KEY = 'pagefy.tester.editor';
 const DRAFT_KEY = 'pagefy.tester.draft';
-/** 이 페이지(새로고침 전)에서 에디터 테스트를 연 적이 있는지 — 처음 열 때만 가장 최근 변환 내역을 불러온다 (2026-11-26 사용자). 다시 들어오면 고치던 글(임시 저장본) 그대로 */
-let openedOnce = false;
 
 const LEVEL: Record<SimChange['level'], [string, string]> = {
   removed: ['지워짐', 'badge--error'],
@@ -76,7 +74,7 @@ const SAMPLE = `<style>.dp-x .t{color:#2b59ff;font-size:28px}</style>
 /**
  * current = 「지금 결과 불러오기」로 불러올 지금 결과.
  * start = 결과 화면·저장된 결과의 「에디터 미리보기」로 들어옴 → 임시 저장본 대신 이것으로 시작한다.
- * 받으면 onStarted 로 알려 비우게 한다 (메뉴로 다시 들어올 때는 임시 저장본으로)
+ * 받으면 onStarted 로 알려 비우게 한다 (start 없이 열면 임시 저장본으로)
  */
 /**
  * findJobs · onPick = 「변환 내역에서 불러오기」 — 저장된 HTML 이 있는 작업을 검색·더 보기로 골라 불러온다 (2026-11-25 사용자, 20개 넘어도). 테스트 뷰어라 저장하지 않는다
@@ -193,19 +191,7 @@ export default function TesterPanel({
       setPicking(false);
     }
   };
-  // 처음 열 때(「에디터 미리보기」로 들어온 게 아니면) 가장 최근 변환 내역(저장된 HTML 이 있는 작업)을 불러온다
-  useEffect(() => {
-    const first = !openedOnce;
-    openedOnce = true;
-    if (!first || start || !findJobs || !onPick) return;
-    // 취소 표시를 두지 않는다 — 개발 모드(StrictMode)는 효과를 두 번 돌리는데, 두 번째는 openedOnce 로 건너뛰므로 첫 번째가 끝까지 불러와야 한다
-    findJobs('', 0, 1).then(
-      ({ jobs }) => {
-        if (jobs[0]) void loadPick(jobs[0]);
-      },
-      (e) => console.warn('[tester] 최근 변환 이력을 불러오지 못했습니다', e),
-    );
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // start 없이(변환 이력의 「HTML 붙여넣어 미리보기」) 열면 고치던 글(임시 저장본) 그대로 — 붙여넣으려고 연 것이라 최근 작업을 자동으로 불러오지 않는다 (2026-11-30, 옛 메뉴 페이지의 첫 진입 자동 불러오기는 뺌)
   const openFile = async (f: File) => {
     const t = await f.text();
     // Pagefy 결과 HTML 파일이면 복사 구간만
@@ -669,7 +655,7 @@ function textOnly(html: string) {
 
 /**
  * 「에디터 미리보기」 모달 (2026-11-30 사용자) — 결과 화면·저장된 결과에서 페이지를 옮기지 않고 화면을 거의 다 덮는 창으로 연다.
- * 닫으면(Esc·✕·바깥 클릭) 보던 화면·스크롤 그대로. 안은 쇼핑몰 미리보기 페이지와 같은 TesterPanel (src 로 시작)
+ * 닫으면(Esc·✕·바깥 클릭) 보던 화면·스크롤 그대로. 안은 TesterPanel (src 로 시작, 'blank' 면 빈 칸). 메뉴 페이지(#tester)는 2026-11-30 뺐다
  */
 export function TesterDialog({
   src,
@@ -678,13 +664,14 @@ export function TesterDialog({
   findJobs,
   onPick,
 }: {
-  /** 열 결과 — null 이면 닫힘 */
-  src: TesterSource | null;
+  /** 열 결과 — null 이면 닫힘, 'blank' 면 작업 없이 빈 칸(임시 저장본)으로 연다 (변환 이력의 「HTML 붙여넣어 미리보기」) */
+  src: TesterSource | 'blank' | null;
   onClose: () => void;
   current?: TesterSource | null;
   findJobs?: (q: string, offset: number, limit: number) => Promise<{ jobs: Job[]; more: boolean }>;
   onPick?: (job: Job) => Promise<TesterSource | null>;
 }) {
+  const start = src === 'blank' ? null : src;
   return (
     <Dialog.Root open={!!src} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
@@ -698,8 +685,8 @@ export function TesterDialog({
             (e.currentTarget as HTMLElement).focus();
           }}
         >
-          <Dialog.Title className="sr-only">쇼핑몰 미리보기{src?.product ? ` · ${src.product}` : ''}</Dialog.Title>
-          {src && <TesterPanel start={src} current={current} findJobs={findJobs} onPick={onPick} onClose={onClose} />}
+          <Dialog.Title className="sr-only">쇼핑몰 미리보기{start?.product ? ` · ${start.product}` : ''}</Dialog.Title>
+          {src && <TesterPanel start={start} current={current} findJobs={findJobs} onPick={onPick} onClose={onClose} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

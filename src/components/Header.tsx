@@ -9,10 +9,10 @@ import { Tip, TipWrap } from './ui';
 import logo from '../assets/pagefy.svg';
 
 /**
- * 화면 (주소 #jobs · #job · #tester · #help · #admin, 없으면 만들기).
+ * 화면 (주소 #jobs · #job · #help · #admin, 없으면 만들기). 옛 주소 #tester 는 변환 이력으로 넘긴다 (2026-11-30 메뉴에서 뺌).
  * job = 목록에서 연 작업 페이지 — 메뉴에 없는 별도 화면이라 어느 메뉴도 켜지지 않는다 (목록은 「변환 내역」 메뉴로)
  */
-export type View = 'work' | 'jobs' | 'job' | 'tester' | 'help' | 'admin';
+export type View = 'work' | 'jobs' | 'job' | 'help' | 'admin';
 
 interface Props {
   health: HealthInfo | null;
@@ -28,7 +28,7 @@ interface Props {
   onHome?: () => void;
   /** 생성 중·읽는 중이면 첫 화면으로 가지 않는다 (작업을 잃지 않게) */
   homeBusy?: boolean;
-  /** 지금 화면과 바꾸기 — 있으면 메뉴(만들기·변환 내역·에디터 테스트·도움말·관리) */
+  /** 지금 화면과 바꾸기 — 있으면 메뉴(변환·변환 이력·도움말, 관리는 프로필 드롭다운) */
   view?: View;
   onView?: (v: View) => void;
   /** 관리 메뉴를 보일지 (광고 인사이트 역할 admin) */
@@ -65,11 +65,11 @@ export default function Header({ health, error, user, onLogout, onNewPsd, newPsd
         <nav className="header__nav" aria-label="메뉴">
           {(
             [
-              // 메뉴 이름 (2026-11-26 사용자) — 변환 · 변환 이력 · 쇼핑몰 미리보기(옛 에디터 테스트) · 도움말.
+              // 메뉴 이름 (2026-11-26 사용자) — 변환 · 변환 이력 · 도움말.
+              // 「쇼핑몰 미리보기」는 메뉴에서 뺐다 (2026-11-30) — 결과 화면의 「에디터 미리보기」 모달과 같은 화면이라. 직접 붙여넣기는 변환 이력 머리의 단추로
               // 관리자는 관리자만 가끔 쓰는 화면이라 프로필 드롭다운으로 옮겼다 (2026-11-26 사용자)
               ['work', '변환', ''],
               ['jobs', '변환 이력', '#jobs'],
-              ['tester', '쇼핑몰 미리보기', '#tester'],
               ['help', '도움말', '#help'],
             ] as const
           ).map(([v, label, hash]) => (

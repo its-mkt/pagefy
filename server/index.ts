@@ -227,12 +227,12 @@ app.use(`${BASE_PATH}/api`, api);
 
 // 빌드한 화면(dist)이 있으면 /pagefy/ 에서 같이 서비스 (yarn build → yarn start 로 한 포트에서 사용)
 const dist = path.join(HERE, '..', 'dist');
-// yarn dev 중에는 dist 를 내주지 않고 개발 화면(localhost:1100)으로 보낸다.
+// yarn dev 중에는 dist 를 내주지 않고 개발 화면(localhost:4000)으로 보낸다.
 // dist 는 배포용 빌드라 모든 요청을 배포된 Supabase 함수로 보낸다 → 로컬에서 고친 서버 기능이 안 쓰인다
 // (2026-11-27: localhost:1101/pagefy/ 에서 게시판 업로드가 배포 함수(옛 코드)로 가 /data/detail 로 잡히고 재검증이 404 난 원인)
 const DEV_RUN = /^dev/.test(process.env.npm_lifecycle_event || '');
 if (DEV_RUN) {
-  app.get(['/', BASE_PATH, new RegExp(`^${BASE_PATH}/(?!api/).*$`)], (req, res) => res.redirect(`http://localhost:1100/${req.originalUrl.slice(BASE_PATH.length).replace(/^\/+/, '')}`)); // 작업 주소(?markup=…)는 그대로 넘긴다
+  app.get(['/', BASE_PATH, new RegExp(`^${BASE_PATH}/(?!api/).*$`)], (req, res) => res.redirect(`http://localhost:4000/${req.originalUrl.slice(BASE_PATH.length).replace(/^\/+/, '')}`)); // 작업 주소(?markup=…)는 그대로 넘긴다
 } else if (fs.existsSync(dist)) {
   app.get('/', (_req, res) => res.redirect(`${BASE_PATH}/`));
   app.use(BASE_PATH, express.static(dist));

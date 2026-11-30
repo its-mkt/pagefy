@@ -9,7 +9,7 @@ import { SHARED_ROOT, findSharedPsd } from '../lib/sharedFolder';
 import Select from './Select';
 import PeriodPicker from './PeriodPicker';
 import { CheckField, Tip, TipWrap } from './ui';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, Check, CopyPlus, Ellipsis, ExternalLink, FileUp, ImageOff, Lock, LockOpen, Pencil, RotateCcw, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, Check, ClipboardPaste, CopyPlus, Ellipsis, ExternalLink, FileUp, ImageOff, Lock, LockOpen, Pencil, RotateCcw, Trash2, X } from 'lucide-react';
 import ImageDeleteDialog, { type DeleteAfter } from './ImageDeleteDialog';
 import JobInfoDialog from './JobInfoDialog';
 import ReplacePsdDialog from './ReplacePsdDialog';
@@ -51,6 +51,8 @@ interface Props {
   onReplace?: (job: Job, file: File) => void;
   /** PSD 원본 없이 저장된 결과(HTML) 보기 */
   onView: (job: Job) => void;
+  /** 머리의 「HTML 붙여넣어 미리보기」 — 작업 없이 에디터 미리보기 모달을 빈 칸으로 연다 (옛 메뉴 「쇼핑몰 미리보기」 대신, 2026-11-30) — 변환 이력 화면에서만 */
+  onPasteTester?: () => void;
   /** 휴지통 목록 — null 이면 닫힘(최근 작업을 보여 줌) */
   trash: Job[] | null;
   /** 휴지통 개수 (머리의 「휴지통 n」) */
@@ -665,12 +667,23 @@ export default function JobsPanel(props: Props) {
             전체 보기{hasMore ? '' : ` (${jobs.length})`} <ArrowRight className="jobs__ico" aria-hidden="true" />
           </button>
         )}
-        {!recent && trashN > 0 && (
-          <Tip content="지운 작업 — 휴지통에서 언제든 복원할 수 있습니다">
-          <Button type="button" size="sm" className="jobs__trash" onClick={onTrashOpen}>
-            <Trash2 className="jobs__ico" /> 휴지통 {trashN}
-          </Button>
-          </Tip>
+        {!recent && (props.onPasteTester || trashN > 0) && (
+          <div className="jobs__tools">
+            {props.onPasteTester && (
+              <Tip content="Pagefy 밖에서 만들었거나 손으로 고친 HTML 을 붙여넣어, 쇼핑몰 에디터가 저장하면서 어떻게 바꾸는지 미리 봅니다">
+                <Button type="button" size="sm" className="jobs__trash" onClick={props.onPasteTester}>
+                  <ClipboardPaste className="jobs__ico" /> HTML 붙여넣어 미리보기
+                </Button>
+              </Tip>
+            )}
+            {trashN > 0 && (
+              <Tip content="지운 작업 — 휴지통에서 언제든 복원할 수 있습니다">
+              <Button type="button" size="sm" className="jobs__trash" onClick={onTrashOpen}>
+                <Trash2 className="jobs__ico" /> 휴지통 {trashN}
+              </Button>
+              </Tip>
+            )}
+          </div>
         )}
       </div>
       {/* 목록은 계정에 저장돼 어느 PC 에서나 보이지만 PSD 원본은 만든 PC 에만 있다 → 다른 PC 에선 공유 폴더의 PSD 로 연다 */}

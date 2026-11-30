@@ -53,7 +53,7 @@ function emailOf(token: string) {
   }
 }
 
-const ALLOWED_ORIGINS = ['https://its.itket.com', 'http://localhost:1100', 'http://localhost:1101'];
+const ALLOWED_ORIGINS = ['https://its.itket.com', 'http://localhost:4000', 'http://localhost:1101'];
 /** 광고 인사이트 수집기 웹앱 (권한 판정: admins·members 명단) */
 const ROLE_URL = 'https://script.google.com/macros/s/AKfycbzQS9yMlp9L_eRaH77QWLsY6GOY7L5hyRk1fkuaAHg8GvJmHHwhPRgr2zWldgbX5-cNcg/exec';
 const ALLOWED_ROLES = new Set(['admin', 'manager', 'member']);
