@@ -204,7 +204,9 @@ export function checkOutput(out: ParsedOutput, summary: PsdSummary, baseUrl: str
         const live = hit.filter((t) => !baked.has(t.id));
         if (live.length) add('warn', `${im.file}: 글자 포함 원본 합성인데 HTML 글자 ${live.length}개와 영역이 겹침 → 글자가 두 번 보일 수 있음 (${live.slice(0, 3).map((t) => t.lines[0]).join(' / ')})`, 'plan');
       }
-      if (html && !html.includes(`${baseUrl}/${im.file}`)) add('warn', `${im.file}: plan 에는 있는데 HTML 에서 쓰지 않음`, 'plan');
+      // 코드 생성 방식의 배경·사진 띠는 아이콘·사진이 함께 들어 있는 이미지 → HTML 이 안 쓰면 그 그림이 결과에서 빠지므로 오류 (2026-11-30)
+      if (html && !html.includes(`${baseUrl}/${im.file}`))
+        add(plan.engine === 'code' && (im.kind === 'bg' || im.kind === 'img') ? 'error' : 'warn', `${im.file}: plan 에는 있는데 HTML 에서 쓰지 않음${plan.engine === 'code' && (im.kind === 'bg' || im.kind === 'img') ? ' — 이 이미지 속 아이콘·사진이 결과에서 빠집니다' : ''}`, 'plan');
       if (im.kind === 'gif') add('warn', `${im.file}: 움직이는 GIF 는 자동으로 만들 수 없어 정지 이미지로 저장합니다. 원본 GIF 로 바꿔 주세요.`);
     }
     if (html) {

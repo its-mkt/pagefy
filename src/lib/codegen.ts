@@ -18,6 +18,26 @@ import { tabHtml, tabStopPx } from './tabs';
 /** 점검 경고. fix 'plan' = 구조 계획을 바로잡으면 사라지는 것 (「문제 자동 수정」 대상) */
 const warn = (message: string, fix?: Check['fix']): Check => ({ level: 'warn', message, fix });
 
+/**
+ * 배경(bg)·사진(img) 이미지가 문서 전체(폭 W·높이 H)를 빈틈없이 덮는지 — 덮지 못한 y 구간 [시작, 끝] 목록 (2026-11-30).
+ * 아이콘·사진은 따로 자르지 않고 이 이미지들에 함께 들어가므로, 빈틈이 있으면 그 자리 그림이 결과에서 빠진다.
+ * 폭 전체를 덮지 않는 이미지(글자 이미지 txt 등)는 세지 않는다
+ */
+export function coverageGaps(images: { kind: string; x0: number; y0: number; x1: number; y1: number }[], W: number, H: number): [number, number][] {
+  const spans = images
+    .filter((im) => (im.kind === 'bg' || im.kind === 'img') && im.x0 <= 0 && im.x1 >= W)
+    .map((im) => [Math.round(im.y0), Math.round(im.y1)] as [number, number])
+    .sort((a, b) => a[0] - b[0]);
+  const gaps: [number, number][] = [];
+  let y = 0;
+  for (const [a, b] of spans) {
+    if (a > y) gaps.push([y, a]);
+    y = Math.max(y, b);
+  }
+  if (y < H) gaps.push([y, H]);
+  return gaps;
+}
+
 /** 배경 한 장 최대 세로 (규칙 6절) */
 const BG_MAX_H = 3000;
 /**
@@ -1187,6 +1207,8 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
         : { level: 'ok', message: `${mk.label} 규칙 확인: 막히는 요소(style·script·iframe·link·외부 링크${mk.rules?.noTable ? '·table' : ''}${mk.rules?.noMaxWidth ? '·max-width' : ''}) 없음` },
     );
   }
+  const gaps = coverageGaps(images, W, summary.height);
+  if (gaps.length) warnings.push({ level: 'error', message: `배경·사진 이미지가 PSD 전체를 덮지 못해 빠지는 곳이 있습니다: ${gaps.slice(0, 3).map(([a, b]) => `y ${a}~${b}`).join(', ')} — 그 자리의 아이콘·사진이 결과에서 빠집니다.`, fix: 'plan' });
   const report = kept.length ? `이미지에 남긴 글자 ${kept.length}개 (문구를 고치려면 PSD 수정 필요):\n${kept.map((k) => `- #${k.id} "${k.text.slice(0, 40)}" — ${k.reason}`).join('\n')}` : '';
   return {
     bundle: { plan: { ...plan, engine: 'code', images, wrapperStyle }, style, notes: report },
