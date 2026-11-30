@@ -219,7 +219,7 @@ export function checkOutput(out: ParsedOutput, summary: PsdSummary, baseUrl: str
   if (html) {
     const copy = copySection(html);
     const h1 = (copy.match(/<h1[\s>]/gi) || []).length;
-    if (h1) add('error', `복사 구간에 <h1> ${h1}개 (8-2: 쓰지 않음)`);
+    if (h1) add('warn', `복사 구간에 <h1> ${h1}개 (8-2: 쓰지 않음)`);
     if (/<script[\s>]/i.test(copy)) add('error', '복사 구간에 <script> (7-1 금지)');
     if (/<iframe[\s>]|<form[\s>]/i.test(copy)) add('error', '복사 구간에 <iframe>/<form> (7-1 금지)');
     if (/position\s*:\s*absolute/i.test(copy)) add('error', 'position:absolute 사용 (5절·7-1 금지)');
@@ -230,7 +230,7 @@ export function checkOutput(out: ParsedOutput, summary: PsdSummary, baseUrl: str
     const market = /\/openmarket\/([a-z0-9]+)\//.exec(baseUrl)?.[1] as Market | undefined;
     const noHeightOk = !!(market && MARKETS[market]?.rules?.noMaxWidth);
     const noSize = imgs.filter((t) => !/\swidth=/.test(t) || (!noHeightOk && !/\sheight=/.test(t)));
-    if (noAlt.length) add('error', `alt 없는 <img> ${noAlt.length}개`);
+    if (noAlt.length) add('warn', `alt 없는 <img> ${noAlt.length}개`);
     if (noSize.length) add('warn', `width·height 속성 없는 <img> ${noSize.length}개 (7-1)`);
     const h2 = (copy.match(/<h2[\s>]/gi) || []).length;
     if (!h2) add('warn', '<h2> 가 하나도 없음 (8-2 제목 구조)', 'plan');
@@ -253,9 +253,9 @@ export function checkOutput(out: ParsedOutput, summary: PsdSummary, baseUrl: str
       const styleText = [...copy.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '').replace(/@import[^;]*;/gi, '');
       const unscoped = [...styleText.matchAll(/([^{}]+)\{[^}]*user-select[^}]*\}/gi)].flatMap((m) => m[1].split(',')).map((s) => s.trim()).filter((s) => s && !/\.[\w-]/.test(s));
       if (unscoped.length) add('error', `user-select 를 상세 영역 밖까지 걸었음 (${unscoped.slice(0, 3).join(', ')}) — 7-6 2항: 상세 영역(.prefix) 안만 (쇼핑몰 입력칸까지 막힘)`);
-      // 7-2-1: 아이티켓 스킨이 상세 영역 h3 를 숨김 (.item_goods_sec h3{display:none})
+      // 7-2-1: 아이티켓 스킨이 상세 영역 h3 를 숨김 (.item_goods_sec h3{display:none}) — 게시판 글은 그 선택자 밖이라 안 걸림 (7-2-2)
       const h3 = (copy.match(/<h3[\s>]/gi) || []).length;
-      if (h3) add('error', `복사 구간에 <h3> ${h3}개 — 아이티켓 스킨이 상세 영역 h3 를 숨김 (7-2-1). 소제목은 <p role="heading" aria-level="3">`);
+      if (h3 && target !== 'board') add('error', `복사 구간에 <h3> ${h3}개 — 아이티켓 스킨이 상세 영역 h3 를 숨김 (7-2-1). 소제목은 <p role="heading" aria-level="3">`);
       // 5절 9항 폰트 고정 — 조각에 없는 글자는 대체 폰트로 그려진다
       for (const m of fontFaces(pretendardChars(summary)).missing) add('warn', `폰트 조각에 없는 글자 (굵기 ${m.weight}): ${m.chars.slice(0, 20)} → 'Pretendard' 대체로 표시 (5절 9항)`);
     }

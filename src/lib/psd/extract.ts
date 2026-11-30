@@ -87,8 +87,8 @@ function enabledEffects(layer: Layer): string[] | undefined {
   return out.length ? out : undefined;
 }
 
-/** 그룹에 걸려 있어도 글자 효과로 넘겨 CSS 로 옮길 수 있는 효과 (codegen KEEP_FX 와 같은 목록) */
-const LIFT_FX = ['dropShadow', 'outerGlow', 'colorOverlay', 'stroke', 'gradientOverlay'];
+/** codegen 이 CSS 로 옮기는 글자 효과 — 그룹에 걸려 있어도 이 효과만이면 글자 효과로 넘긴다 */
+export const KEEP_FX = ['stroke', 'colorOverlay', 'dropShadow', 'outerGlow', 'gradientOverlay'];
 
 function kindOf(layer: Layer): LayerInfo['kind'] {
   if (layer.children) return 'group';
@@ -241,14 +241,18 @@ function decoOf(st: TextStyle): TextRun['deco'] {
 
 /**
  * HTML 글자로 같게 못 내는 문자 속성 (규칙 4-2, 2026-11-27). 공백이 아닌 글자에 걸린 것만 센다.
- * - 가짜 굵게·가짜 기울임: 고도몰은 font-synthesis:none 이라 CSS 로 흉내 내지 않는다 (Pretendard 에 기울임 파일도 없음)
+ * - 가짜 굵게: 고도몰은 font-synthesis:none 이라 CSS 로 흉내 내지 않는다
+ * - 가짜 기울임: 포토샵은 폰트·크기와 상관없이 10° 기울인다(2026-11-30 실측) → 한 줄 전체에 걸렸으면 CSS skewX(-10deg) 로 옮긴다
+ *   (기기마다 같은 변형이라 font-synthesis 와 무관). 글자 일부만이거나 여러 줄이면 줄마다 기준점이 달라 이미지로
  * - 위/아래 첨자·작은 대문자: 포토샵 크기·위치 비율이 브라우저와 다르다
  * - 글자 일부만 기준선 이동·일부만 모두 대문자: 레이어 첫 글자 값으로 전체를 맞추므로 어긋난다
+ * italic = 공백 아닌 글자 전부에 가짜 기울임이 걸림
  */
-function unsupportedAttrs(raw: string, styleRuns: { length: number; style: TextStyle }[] | undefined, base: TextStyle): string[] {
+function unsupportedAttrs(raw: string, styleRuns: { length: number; style: TextStyle }[] | undefined, base: TextStyle, oneLine: boolean): { attrs: string[]; italic: boolean } {
   const found = new Set<string>();
   const shifts = new Set<number>();
   const caps = new Set<boolean>();
+  const slant = new Set<boolean>();
   let cursor = 0;
   for (const r of styleRuns || [{ length: raw.length, style: {} }]) {
     const seg = raw.slice(cursor, cursor + r.length);
@@ -256,7 +260,7 @@ function unsupportedAttrs(raw: string, styleRuns: { length: number; style: TextS
     if (!seg.trim()) continue;
     const st = styleOf(base, r.style);
     if (st.fauxBold) found.add('가짜 굵게');
-    if (st.fauxItalic) found.add('가짜 기울임');
+    slant.add(!!st.fauxItalic);
     if (st.fontBaseline === 1) found.add('위 첨자');
     if (st.fontBaseline === 2) found.add('아래 첨자');
     if (st.fontCaps === 1) found.add('작은 대문자');
@@ -265,7 +269,10 @@ function unsupportedAttrs(raw: string, styleRuns: { length: number; style: TextS
   }
   if (shifts.size > 1) found.add('글자 일부만 기준선 이동');
   if (caps.size > 1) found.add('글자 일부만 모두 대문자');
-  return [...found];
+  const italic = slant.size === 1 && slant.has(true);
+  if (slant.size > 1) found.add('글자 일부만 가짜 기울임');
+  else if (italic && !oneLine) found.add('여러 줄 가짜 기울임');
+  return { attrs: [...found], italic: italic && oneLine };
 }
 
 export function textInfo(layer: Layer, path: string, globalAngle = 120): TextInfo | null {
@@ -386,7 +393,7 @@ export function textInfo(layer: Layer, path: string, globalAngle = 120): TextInf
 
   // 밑줄·취소선은 글자 범위마다 text-decoration 으로 주므로, 하나라도 있으면 범위를 넘긴다
   const mixed = runs.some((r) => r.text.trim() && (r.deco || r.font !== first.font || Math.abs(r.size - first.size) > 0.3 || r.color !== first.color || Math.abs(r.ls - first.ls) > 0.0005));
-  const attrs = unsupportedAttrs(raw, t.styleRuns, baseStyle);
+  const { attrs, italic } = unsupportedAttrs(raw, t.styleRuns, baseStyle, lines.filter((l) => l.trim()).length <= 1);
 
   let bakeHint: string | undefined;
   if (t.warp && t.warp.style && t.warp.style !== 'none') bakeHint = `뒤틀기(warp: ${t.warp.style})`;
@@ -446,6 +453,7 @@ export function textInfo(layer: Layer, path: string, globalAngle = 120): TextInf
     ls: first.ls,
     align,
     caps: firstStyle.fontCaps === 2 || undefined,
+    italic: italic || undefined,
     shape,
     baseline,
     lineTop,
@@ -605,7 +613,7 @@ export function extractSummary(psd: Psd, fileName: string): PsdSummary {
         const gfx = (enabledEffects(layer) || []).filter((f) => !f.startsWith('fill '));
         const plainBlend = !layer.blendMode || ['normal', 'pass through'].includes(layer.blendMode);
         // 바깥 그룹 효과를 이미 넘겨받는 중에 또 효과 그룹이 있으면 겹친 효과라 이미지로
-        const liftFx = !groupWhy && !groupFx && gfx.length > 0 && plainBlend && gfx.every((f) => LIFT_FX.includes(f));
+        const liftFx = !groupWhy && !groupFx && gfx.length > 0 && plainBlend && gfx.every((f) => KEEP_FX.includes(f));
         const why =
           groupWhy ??
           (gfx.length && !liftFx

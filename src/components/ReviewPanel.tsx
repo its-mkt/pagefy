@@ -1,12 +1,13 @@
 // 변환 뒤 「마크업 재검증」 상자 (2026-11-27 사용자 지시) — 만든 마크업만 다시 읽어 검토한다 (src/lib/review.ts).
 //  1~3단계 코드 검토(규칙·플랫폼 / SEO·GEO·AEO·alt·마크업 / PSD 레이어 대응) — 태그·속성·포함 여부처럼 셀 수 있는 것, 브라우저에서 몇 초, 비용 없음
 //  4단계 Claude 정밀 검토 — 판단이 필요한 것(제목 의미·이미지로 남긴 글자가 맞는지·alt 문구·핵심 사실·읽기 순서), 서버 /review 1회.
-//   이번에 새로 만든 결과는 자동으로, 저장된 작업을 다시 연 것은 단추로 (모르는 새 비용이 나가지 않게). 같은 마크업 결과는 이 PC 에 기억해 다시 부르지 않는다
+//   늘 자동으로 부른다 (2026-11-27 사용자 지시). 같은 마크업 결과는 이 PC 에 기억해 다시 부르지 않는다
+//   검토만 하지 않고, 구조 계획으로 고칠 수 있는 것은 Claude 가 수정 요청(planFix)으로 내고 → onPlanFix 로 바로 자동 수정한다 (2026-11-30 사용자 지시)
 import { useEffect, useRef, useState } from 'react';
 import { CircleCheck, CircleX, Info, RotateCw, ShieldCheck, Sparkles, TriangleAlert } from 'lucide-react';
 import type { Loaded, Result } from '../App';
 import { keepMap } from '../lib/codegen';
-import { COPY_START, copySection } from '../lib/output';
+import { copySection } from '../lib/output';
 import { editorIdOf, editorOf, simulate } from '../lib/editorSim';
 import { collect } from '../lib/api';
 import {
@@ -18,11 +19,14 @@ import {
   reviewStep,
   type ClaudeFinding,
   type ClaudeReview,
+  LEVEL_LABEL,
   type ReviewInput,
+  type ReviewKey,
   type ReviewLevel,
   type ReviewPass,
 } from '../lib/review';
-import type { UsageInfo } from '../../shared/types';
+import type { ReviewRequest, UsageInfo } from '../../shared/types';
+import { readLocal, writeLocal } from '../lib/util';
 import { Button } from './Button';
 import { Fold } from './ui';
 import Elapsed from './Elapsed';
@@ -32,34 +36,41 @@ const STEP_MS = 450;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const ICON: Record<ReviewLevel, typeof CircleCheck> = { error: CircleX, warn: TriangleAlert, info: Info, ok: CircleCheck };
-const LABEL: Record<ReviewLevel, string> = { error: '오류', warn: '확인', info: '참고', ok: '통과' };
 
 /** Claude 검토 결과를 이 PC 에 기억 (같은 마크업이면 다시 부르지 않음) — 최근 것만 */
-const CACHE = 'pagefy.review.';
+// v2: planFix(수정 요청)를 받기 시작함 (2026-11-30) — 그 전에 기억한 결과에는 없어서 새로 부른다
+const CACHE = 'pagefy.review2.';
 const CACHE_MAX = 40;
 type Cached = { at: number; review: ClaudeReview; usage?: UsageInfo; model?: string };
-function readCache(key: string): Cached | null {
-  try {
-    return JSON.parse(localStorage.getItem(CACHE + key) || 'null') as Cached | null;
-  } catch {
-    return null;
-  }
-}
+const readCache = (key: string) => readLocal<Cached | null>(CACHE + key, null);
 function writeCache(key: string, v: Cached) {
+  writeLocal(CACHE + key, v);
   try {
-    localStorage.setItem(CACHE + key, JSON.stringify(v));
     const keys = Object.keys(localStorage).filter((k) => k.startsWith(CACHE));
     if (keys.length > CACHE_MAX) keys.map((k) => [k, readCache(k.slice(CACHE.length))?.at ?? 0] as const).sort((a, b) => a[1] - b[1]).slice(0, keys.length - CACHE_MAX).forEach(([k]) => localStorage.removeItem(k));
   } catch {
-    // 저장 공간이 없으면 기억만 못 한다
+    // 저장소를 못 쓰면 오래된 것만 못 지운다
   }
 }
 
-export function reviewInput(result: Result, loaded: Loaded, html: string): ReviewInput {
+function reviewInput(result: Result, loaded: Loaded, html: string): ReviewInput {
   const plan = result.bundle.plan;
   const openmarket = result.meta.channel === 'openmarket';
   const kept = plan.engine === 'code' ? keepMap(loaded.summary, plan, openmarket) : new Map((plan.bakedTexts ?? []).map((b) => [b.layerId, b.reason]));
   return { html, summary: loaded.summary, plan, meta: result.meta, baseUrl: result.baseUrl, kept, layout: result.layout };
+}
+
+/** 코드 검토 3단계 오류·확인 수 (화면 없이 바로) — 자동 수정이 나빠지지 않았는지 비교할 때 쓴다 */
+export function codeReviewScore(result: Result, loaded: Loaded): { err: number; warn: number } {
+  const input = reviewInput(result, loaded, result.parsed.html);
+  input.sim = simulate(copySection(result.parsed.html), editorOf(editorIdOf(result.meta)), { strict: false, designMode: false });
+  return REVIEW_STEPS.reduce(
+    (n, s) => {
+      const c = passCounts(reviewStep(s.key, input));
+      return { err: n.err + c.err, warn: n.warn + c.warn };
+    },
+    { err: 0, warn: 0 },
+  );
 }
 
 type AiState =
@@ -77,9 +88,11 @@ interface Props {
   onDone?: (passes: ReviewPass[], claude?: ClaudeReview) => void;
   /** 검토가 아직 진행 중인지 (코드 3단계 또는 Claude 정밀 검토) — 복사 버튼을 보조로 낮추는 데 쓴다 */
   onBusy?: (busy: boolean) => void;
+  /** Claude 가 구조 계획으로 고칠 수 있다고 낸 수정 요청 (key = 이 검토 요청의 열쇠, 같은 검토로 두 번 고치지 않게) — 없으면 고치지 않고 보여 주기만 */
+  onPlanFix?: (text: string, key: string) => void;
 }
 
-export default function ReviewPanel({ result, loaded, html, onDone, onBusy }: Props) {
+export default function ReviewPanel({ result, loaded, html, onDone, onBusy, onPlanFix }: Props) {
   /** 지금 검토 중인 코드 단계 (0~2), null = 끝 */
   const [step, setStep] = useState<number | null>(0);
   const [passes, setPasses] = useState<ReviewPass[]>([]);
@@ -87,9 +100,14 @@ export default function ReviewPanel({ result, loaded, html, onDone, onBusy }: Pr
   const [ai, setAi] = useState<AiState>({ s: 'wait' });
   const acRef = useRef<AbortController | null>(null);
   /** 지금 검토하는 요청 (Claude 단추가 쓴다) */
-  const reqRef = useRef<{ req: ReturnType<typeof buildReviewRequest>; key: string } | null>(null);
+  const reqRef = useRef<{ req: ReviewRequest; key: string } | null>(null);
   const doneRef = useRef(onDone);
   doneRef.current = onDone;
+  const fixRef = useRef(onPlanFix);
+  fixRef.current = onPlanFix;
+  const planFix = (review: ClaudeReview, key: string) => {
+    if (review.planFix) fixRef.current?.(review.planFix, key);
+  };
 
   /** Claude 정밀 검토를 새로 부른다 (기억한 결과 확인은 부르는 쪽에서) */
   async function runClaude() {
@@ -106,6 +124,7 @@ export default function ReviewPanel({ result, loaded, html, onDone, onBusy }: Pr
       writeCache(r.key, { at: Date.now(), review, usage: out.usage, model: out.model });
       setAi({ s: 'done', review, usage: out.usage, model: out.model, cached: false });
       doneRef.current?.(passesRef.current, review);
+      planFix(review, r.key);
     } catch (e) {
       if (!ac.signal.aborted) setAi({ s: 'error', message: (e as Error).message });
     }
@@ -127,7 +146,7 @@ export default function ReviewPanel({ result, loaded, html, onDone, onBusy }: Pr
         if (off) return;
         try {
           // 1단계에만 그 플랫폼 에디터 저장 흉내를 붙인다 (쇼핑몰 미리보기와 같은 표) — 붙여넣는 복사 구간만 (문서 머리 <title>·<meta> 는 붙여넣지 않음)
-          if (i === 0) input.sim = simulate(html.includes(COPY_START) ? copySection(html) : html, editorOf(editorIdOf(result.meta)), { strict: false, designMode: false });
+          if (i === 0) input.sim = simulate(copySection(html), editorOf(editorIdOf(result.meta)), { strict: false, designMode: false });
           done.push(reviewStep(REVIEW_STEPS[i].key, input));
         } catch (e) {
           done.push({ ...REVIEW_STEPS[i], stats: '검토 실패', findings: [{ level: 'warn', message: `이 단계를 검토하지 못했습니다: ${(e as Error).message}` }] });
@@ -146,6 +165,7 @@ export default function ReviewPanel({ result, loaded, html, onDone, onBusy }: Pr
       if (c) {
         setAi({ s: 'done', review: c.review, usage: c.usage, model: c.model, cached: true });
         doneRef.current?.(done, c.review);
+        planFix(c.review, key);
       } else runClaude();
     })();
     return () => {
@@ -163,10 +183,10 @@ export default function ReviewPanel({ result, loaded, html, onDone, onBusy }: Pr
   const aiBusy = ai.s === 'run';
   const busy = codeBusy || aiBusy;
   const claude = ai.s === 'done' ? ai.review : null;
-  const counts = (key: string) => {
+  const counts = (key: ReviewKey) => {
     const p = passes.find((x) => x.key === key);
     const c = p ? passCounts(p) : { err: 0, warn: 0 };
-    const cf = claude?.passes[key as keyof ClaudeReview['passes']] ?? [];
+    const cf = claude?.passes[key] ?? [];
     return { err: c.err + cf.filter((f) => f.level === 'error').length, warn: c.warn + cf.filter((f) => f.level === 'warn').length };
   };
   const total = REVIEW_STEPS.reduce((n, s) => {
@@ -263,6 +283,11 @@ export default function ReviewPanel({ result, loaded, html, onDone, onBusy }: Pr
           {claude && (
             <div className="review__claude">
               {claude.summary && <p className="review__summary">{claude.summary}</p>}
+              {claude.planFix && (
+                <Fold className="fold review__fold" defaultOpen summary={<>구조 계획으로 고칠 것 (Claude 수정 요청{onPlanFix ? ' — 자동 수정에 보냄' : ' — 「수정」에서 손본 결과라 자동 수정 안 함'})</>}>
+                  <p className="review__planfix">{claude.planFix}</p>
+                </Fold>
+              )}
               {claude.falsePositives.length > 0 && (
                 <Fold className="fold review__fold" summary={<>Claude 가 오탐으로 본 코드 점검 {claude.falsePositives.length}건</>}>
                   <ul className="review__list">
@@ -278,12 +303,10 @@ export default function ReviewPanel({ result, loaded, html, onDone, onBusy }: Pr
                   </ul>
                 </Fold>
               )}
-              {ai.s === 'done' && (
-                <Button size="sm" className="review__redo" onClick={() => runClaude()}>
-                  <RotateCw className="btn__ico" />
-                  Claude 로 다시 검토
-                </Button>
-              )}
+              <Button size="sm" className="review__redo" onClick={() => runClaude()}>
+                <RotateCw className="btn__ico" />
+                Claude 로 다시 검토
+              </Button>
             </div>
           )}
         </li>
@@ -296,7 +319,7 @@ function Item({ f, ai }: { f: ClaudeFinding; ai?: boolean }) {
   const Ico = ICON[f.level];
   return (
     <li className={`review__item is-${f.level}`}>
-      <Ico className="review__lv" aria-label={LABEL[f.level]} />
+      <Ico className="review__lv" aria-label={LEVEL_LABEL[f.level]} />
       <div>
         {ai && <span className="review__by">Claude</span>}
         <span>{f.message}</span>

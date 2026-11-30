@@ -11,7 +11,7 @@ export interface PlainCheck {
 }
 
 const FIX = '「문제 자동 수정」으로 고칠 수 있습니다.';
-const ADMIN = '붙여넣기 전에 「진단 정보 복사」를 눌러 관리자에게 보내 주세요.';
+const ADMIN = '붙여넣기 전에 결과 화면 캡처와 PSD 이름을 관리자에게 보내 주세요.';
 const count = (m: string, re: RegExp) => m.match(re)?.[1];
 
 const RULES: [RegExp, (m: string, c: Check) => PlainCheck][] = [

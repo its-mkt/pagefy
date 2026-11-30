@@ -93,6 +93,11 @@ export interface Job {
    * 결과가 다시 만들어져 원본이 바뀌면 맞지 않으므로 버린다 (옛 결과 위에서 고친 것을 새 결과에 붙이지 않게)
    */
   edited?: { html: string; base: string; at: number };
+  /**
+   * 마지막 마크업 재검증 요약 (2026-11-30) — 변환 이력 전체에서 반복되는 오류·확인을 모아 규칙·기능을 고치는 데 쓴다.
+   * items = 「단계|수준|문구」 한 줄씩 (Claude 지적은 단계 앞에 claude·). 예전 작업엔 없다
+   */
+  review?: { at: number; err: number; warn: number; items: string[]; planFix?: string };
   usage?: UsageInfo;
   model?: string;
   revisionCount: number;
@@ -833,7 +838,7 @@ export async function busyJobIds(): Promise<Set<string>> {
 export const sameFile = (job: Pick<Job, 'fileName' | 'fileSize'>, f: File) => f.name === job.fileName && f.size === job.fileSize;
 
 export const sameMeta = (a: GenerateMeta, b: GenerateMeta) =>
-  a.productName === b.productName && a.channel === b.channel && a.slug === b.slug && a.rev === b.rev && a.publicRoot === b.publicRoot && (a.market ?? '') === (b.market ?? '') && (a.target ?? '') === (b.target ?? '') && (a.board ?? '') === (b.board ?? '');
+  a.productName === b.productName && a.channel === b.channel && a.slug === b.slug && a.rev === b.rev && a.publicRoot === b.publicRoot && (a.market ?? '') === (b.market ?? '') && (a.target ?? '') === (b.target ?? '') && (a.board ?? '') === (b.board ?? '') && !!a.test === !!b.test;
 /** 같은 묶음(고도몰끼리 · 오픈마켓끼리) — 구조 계획은 고도몰/오픈마켓 방식에만 달려 있어 묶음이 같으면 계획을 다시 쓸 수 있다 */
 export const sameGroup = (a: Pick<GenerateMeta, 'channel'>, b: Pick<GenerateMeta, 'channel'>) => (a.channel === 'openmarket') === (b.channel === 'openmarket');
 

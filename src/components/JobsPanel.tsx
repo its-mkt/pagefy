@@ -162,7 +162,7 @@ function NameLine({ j }: { j: Job }) {
         </Tip>
       )}
       {j.note?.test && (
-        <Tip content={'테스트용 작업\n거르기의 「테스트 제외」로 숨길 수 있습니다'} delay={BADGE_TIP_DELAY}>
+        <Tip content={j.meta && !j.meta.test ? '테스트용 작업 — 다만 이 결과는 실제 이미지 폴더 주소로 만들어졌습니다 (열어서 다시 계산하면 …/_test/ 로)\n거르기의 「테스트 제외」로 숨길 수 있습니다' : '테스트용 작업 — 이미지는 …/_test/ 폴더\n거르기의 「테스트 제외」로 숨길 수 있습니다'} delay={BADGE_TIP_DELAY}>
           <span className="badge badge--test jobs__group jobs__tipbadge">테스트</span>
         </Tip>
       )}

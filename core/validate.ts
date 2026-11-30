@@ -9,6 +9,8 @@ function checkMeta(m: GenerateMeta | undefined): string | null {
   if (!/^https:\/\//.test(m.publicRoot || '')) return '이미지 공개 주소는 https:// 로 시작해야 합니다 (규칙 6절).';
   // 게시판 글은 게시판 폴더 이름이 이미지 주소에 들어간다 (/data/post/<채널>/<게시판>/<슬러그>, 2026-11-27)
   if (m.target !== undefined && (m.target !== 'board' || m.channel === 'openmarket' || !boardIdOk(m.board))) return '게시판 폴더 이름은 영문 소문자·숫자·하이픈만 씁니다 (규칙 6-1).';
+  // 테스트용 작업은 이미지 주소에 _test 폴더가 들어간다 (shared/types.ts imageFolder, 2026-11-30)
+  if (m.test !== undefined && m.test !== true) return '테스트 작업 값이 올바르지 않습니다.';
   return null;
 }
 
@@ -34,7 +36,7 @@ export function validateSection(b: SectionRequest): string | null {
   return null;
 }
 
-/** 재검증 요청 뼈대 HTML 상한 (글자 수) — 화면 src/lib/review.ts 의 MAX_MARKUP 과 같게 */
+/** 재검증 요청 뼈대 HTML 상한 (글자 수) — 화면 src/lib/review.ts 도 이 값으로 자른다 */
 export const MAX_REVIEW_MARKUP = 400_000;
 
 export function validateReview(b: ReviewRequest): string | null {

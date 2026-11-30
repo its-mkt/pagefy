@@ -8,11 +8,11 @@
 import { type GenerateMeta, type GodoTarget, type Plan, type PlanBundle, type PlanImage, type PsdSummary, type TextInfo, type TextRun, imageBaseUrl } from '../../shared/types';
 import { godoRootCss } from '../../shared/width';
 import { MARKETS, marketWidth, normMarket, type MarketSpec } from '../../shared/markets';
-import { FONT_MAP, weightOf } from './psd/extract';
+import { FONT_MAP, KEEP_FX, weightOf } from './psd/extract';
 import { webFontCss, webFontOf } from './psd/fonts';
 import type { SectionOut } from './assemble';
 import type { Check } from './output';
-import { esc, escAttr } from './html';
+import { esc, escAttr, symbolOnly } from './html';
 import { tabHtml, tabStopPx } from './tabs';
 
 /** 점검 경고. fix 'plan' = 구조 계획을 바로잡으면 사라지는 것 (「문제 자동 수정」 대상) */
@@ -24,8 +24,8 @@ const BG_MAX_H = 3000;
  * 이 효과가 켜진 글자는 효과 값(그림자 거리·획 굵기 등)을 읽지 못했으면 CSS 로 같게 못 만든다 → 이미지에 남긴다.
  * 값을 읽었으면 CSS 로 옮긴다: 드롭섀도·외부 광선 → text-shadow, 색상 오버레이 → color, 획 → -webkit-text-stroke,
  * 그라데이션 오버레이 → background-clip:text (2026-11-27). 값이 없는 옛 저장 작업은 예전처럼 이미지로
+ * 목록(KEEP_FX)은 psd/extract.ts 와 같이 쓴다
  */
-const KEEP_FX = ['stroke', 'colorOverlay', 'dropShadow', 'outerGlow', 'gradientOverlay'];
 const fxConverted = (t: TextInfo, f: string) =>
   (f === 'dropShadow' && !!t.shadows?.length) ||
   (f === 'colorOverlay' && !!t.overlay) ||
@@ -51,9 +51,23 @@ export interface CodegenResult {
 }
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
-/** txt 이미지 파일명 뒤 내용 이름 (6-1: 영문 소문자·숫자·하이픈) — 글자에서 영문·숫자만, 없으면 text */
-const txtSlug = (s: string) =>
-  s
+/** 글자 → alt 한 줄. 소프트 줄바꿈(\u0003)도 띄어쓰기로 — \s 는 \u0003 을 못 잡아 「환경을고려한」처럼 붙었다 (2026-11-30 검토 기록) */
+export const altOf = (s: string) => s.replace(/[\s\u0003]+/g, ' ').trim();
+/** 한글 음절 → 로마자 (국어의 로마자 표기법 바탕, 파일 이름용으로 단순화) */
+const RR_I = ['g', 'kk', 'n', 'd', 'tt', 'r', 'm', 'b', 'pp', 's', 'ss', '', 'j', 'jj', 'ch', 'k', 't', 'p', 'h'];
+const RR_V = ['a', 'ae', 'ya', 'yae', 'eo', 'e', 'yeo', 'ye', 'o', 'wa', 'wae', 'oe', 'yo', 'u', 'wo', 'we', 'wi', 'yu', 'eu', 'ui', 'i'];
+const RR_F = ['', 'k', 'k', 'k', 'n', 'n', 'n', 't', 'l', 'k', 'm', 'l', 'l', 'l', 'p', 'l', 'm', 'p', 'p', 't', 't', 'ng', 't', 't', 'k', 't', 'p', 't'];
+export const romanize = (s: string) =>
+  s.replace(/[가-힣]/g, (ch) => {
+    const c = ch.charCodeAt(0) - 0xac00;
+    return RR_I[Math.floor(c / 588)] + RR_V[Math.floor((c % 588) / 28)] + RR_F[c % 28];
+  });
+/**
+ * txt 이미지 파일명 뒤 내용 이름 (6-1: 영문 소문자·숫자·하이픈). 한글은 로마자로 바꿔 내용이 드러나게 —
+ * 예전엔 영문·숫자만 남겨 한글 글자는 전부 text 가 되어 검토에서 반복 지적 (8-2 12항, 2026-11-30). 그래도 없으면(기호뿐) text
+ */
+export const txtSlug = (s: string) =>
+  romanize(s)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
@@ -68,9 +82,17 @@ function familyOf(font: string): string | null {
   return FONT_MAP.find((m) => m.test.test(font))?.family ?? null;
 }
 
+/**
+ * 글자·숫자 없는 장식 기호(×·★·●·▶·이모지 등) — HTML 글자로 두면 문장 사이에 끼어 읽는 순서가 틀어지고(「프로모션 기간 × 2026…」),
+ * <img alt="×"> 도 뜻이 없다 → 배경에 남기고 alt 를 달지 않는다 (8-2 3항, 2026-11-30 검토 기록에서 4번 반복 지적).
+ * ~ + - / : % = 처럼 앞뒤 글과 이어 읽히는 기호는 뜻이 있으므로 뺀다
+ */
+export const decorSymbol = (s: string) => symbolOnly(s) && !/[~～+\-–—/:%=<>()[\]&#@$₩]/.test(s);
+
 /** 이미지에 남길 이유 (없으면 HTML 글자로) */
 function autoKeep(t: TextInfo): string | null {
   if (t.bakeHint) return t.bakeHint;
+  if (decorSymbol(t.text)) return '글자 없는 장식 기호 (8-2 3항: 배경에 남기고 alt 없음)';
   // 값을 읽은 효과는 CSS 로 옮긴다 (소제목이 이미지가 되면 검색에서 빠짐, 규칙 4절 표)
   const fx = (t.fx || []).filter((f) => KEEP_FX.includes(f) && !fxConverted(t, f));
   if (fx.length) return `CSS 로 같게 못 만드는 효과(${fx.join(', ')})`;
@@ -357,6 +379,12 @@ function textBox(t: TextInfo, ctx: Ctx): Box {
   }
   // 키 자체를 넣지 않는다 — null 이면 오픈마켓 기본값(white-space:nowrap)을 덮어 지워 버림
   if (cssWrap) style['white-space'] = 'normal';
+  // 포토샵 가짜 기울임 = 기준선을 축으로 10° (2026-11-30 실측, 규칙 4-2). transform 은 자리(흐름)를 바꾸지 않는다.
+  // 한 줄일 때만 — 여러 줄이면 줄마다 기준선이 달라 한 축으로 기울이면 아래 줄이 밀린다 (그런 글자는 extract 가 이미지로 보낸다)
+  if (t.italic && lines.length === 1 && !cssWrap) {
+    style.transform = 'skewX(-10deg)';
+    style['transform-origin'] = `0 ${u(leadAt(0) / 2 + 0.35 * lines[0].size)}`;
+  } else if (t.italic) ctx.warnings.push(warn(`"${t.text.trim().slice(0, 15)}"는 가짜 기울임 글자인데 상자 안에서 줄이 바뀌어 기울이지 않고 냈습니다 — PSD 와 모양이 다릅니다.`));
   return { t, top, left, width, height, size, html, style };
 }
 
@@ -373,8 +401,21 @@ const styleStr = (o: Record<string, string | null>) =>
 export const INLINE_ROW_STYLE = 'margin:0;padding:0;font-size:0;line-height:0;white-space:nowrap';
 
 /** 세로 범위가 겹치는 상자끼리 한 줄로 묶어 HTML 줄들로 (build.js emitRows) */
-function emitRows(boxes0: Box[], ctx: Ctx, tagOf: (b: Box) => { tag: string; attrs: string }, ind: string) {
+/** <p> 안에 둘 수 없는 블록 태그 */
+const BLOCK_TAG = /<(div|p|h[1-6]|ul|ol|li|table|section)\b/i;
+/** <p …>…</p> 한 칸 → <span …>…</span> */
+const toSpan = (html: string) => html.replace(/^<p\b/, '<span').replace(/<\/p>$/, '</span>');
+
+function emitRows(boxes0: Box[], ctx: Ctx, tagOf0: (b: Box) => { tag: string; attrs: string }, ind: string) {
   const { u, goodomall, prefix } = ctx;
+  // tagOf 는 섹션 첫 h2 에만 id 를 붙인다(부를 때마다 상태가 바뀜) → 상자마다 한 번만 불러 기억한다
+  // (줄 묶기 검사가 미리 불러 실제 h2 에서 id 가 빠지고 aria-labelledby 가 끊겼던 문제, 2026-11-30)
+  const tagMemo = new Map<Box, { tag: string; attrs: string }>();
+  const tagOf = (b: Box) => {
+    let t = tagMemo.get(b);
+    if (!t) tagMemo.set(b, (t = tagOf0(b)));
+    return t;
+  };
   const boxes = boxes0.slice().sort((a, b) => a.top - b.top || a.left - b.left);
   const rows: { items: Box[]; top: number; bottom: number }[] = [];
   for (const b of boxes) {
@@ -392,13 +433,17 @@ function emitRows(boxes0: Box[], ctx: Ctx, tagOf: (b: Box) => { tag: string; att
   const reset: Record<string, string | null> = goodomall ? {} : { margin: '0', padding: '0', 'white-space': 'nowrap' };
   /** 상자 하나 → 요소. 이미지에 남긴 글자는 <img alt> (폭·높이 고정, 스킨의 img 폭 100% 를 이기도록 인라인) */
   const render = (b: Box, pos: Record<string, string | null>) => {
+    const { tag, attrs } = tagOf(b);
     if (b.img) {
       // max-width 금지 플랫폼(ESM)은 빼고, 나머지는 스킨의 img max-width 를 이기게 none
-      const st = { display: 'block', 'max-width': ctx.rules?.noMaxWidth ? null : 'none', height: 'auto', border: '0', ...(goodomall ? {} : { margin: '0' }), ...pos };
+      const base = { display: 'block', 'max-width': ctx.rules?.noMaxWidth ? null : 'none', height: 'auto', border: '0', ...(goodomall ? {} : { margin: '0' }) };
       const cls = goodomall ? ` class="${prefix}-tx"` : '';
-      return `<img${cls} src="${b.img.src}" alt="${escAttr(b.img.alt)}" width="${Math.round(b.width * ctx.scale)}" height="${Math.round(b.height * ctx.scale)}" loading="lazy" decoding="async"${goodomall ? ' draggable="false"' : ''} style="${styleStr(st)}">`;
+      const img = (st: Record<string, string | null>) =>
+        `<img${cls} src="${b.img!.src}" alt="${escAttr(b.img!.alt)}" width="${Math.round(b.width * ctx.scale)}" height="${Math.round(b.height * ctx.scale)}" loading="lazy" decoding="async"${goodomall ? ' draggable="false"' : ''} style="${styleStr(st)}">`;
+      if (tag === 'p' && !attrs) return img({ ...base, ...pos });
+      // 제목으로 정한 글자를 이미지로 남겼으면 제목 태그로 감싼다 — 검색·AI 는 alt 를 제목 글자로 읽고, 섹션 aria-labelledby 도 이어진다 (8-2 1·2항)
+      return `<${tag}${attrs} style="${styleStr({ margin: '0', padding: '0', ...pos })}">${img({ ...base, width: '100%' })}</${tag}>`;
     }
-    const { tag, attrs } = tagOf(b);
     return `<${tag}${attrs} style="${styleStr({ ...reset, ...b.style, ...pos })}">${b.html}</${tag}>`;
   };
   for (const row of rows) {
@@ -406,13 +451,19 @@ function emitRows(boxes0: Box[], ctx: Ctx, tagOf: (b: Box) => { tag: string; att
     const mt = row.top - prevBottom;
     const el = (b: Box, ml: number) => render(b, { width: u(b.width), 'margin-left': ml ? u(ml) : null, 'margin-top': b.top - row.top ? u(b.top - row.top) : null });
     if (goodomall) {
-      lines.push(`${ind}<div class="${prefix}-row"${mt ? ` style="margin-top:${u(mt)}"` : ''}>`);
+      // 한 줄에 나란한 일반 글자(항목·값, 가격표 칸 등)는 <p> 하나에 <span> 칸으로 묶는다 — 따로 떨어진 <p> 면 떼어 읽었을 때
+      // 「Dorado 10TB」「58,700,000원」의 짝이 사라진다 (8-2 5항·8-3 2항, 2026-11-30 검토 기록에서 4번 반복 지적).
+      // 칸 사이 줄바꿈은 flex 안이라 화면엔 안 보이고, 글자만 뽑으면 띄어쓰기가 된다
+      const pair = row.items.length > 1 && row.items.every((b) => !b.img && !BLOCK_TAG.test(b.html) && tagOf(b).tag === 'p' && !tagOf(b).attrs);
+      const rowTag = pair ? 'p' : 'div';
+      lines.push(`${ind}<${rowTag} class="${prefix}-row"${mt ? ` style="margin-top:${u(mt)}"` : ''}>`);
       let x = 0;
       for (const b of row.items) {
-        lines.push(`${ind}  ${el(b, b.left - x)}`);
+        const html = el(b, b.left - x);
+        lines.push(`${ind}  ${pair ? toSpan(html) : html}`);
         x = b.left + b.width;
       }
-      lines.push(`${ind}</div>`);
+      lines.push(`${ind}</${rowTag}>`);
     } else if (row.items.length === 1) {
       const b = row.items[0];
       lines.push(`${ind}${render(b, { width: u(b.width), 'margin-left': b.left ? u(b.left) : null, 'margin-top': mt ? u(mt) : null })}`);
@@ -446,6 +497,30 @@ function emitRows(boxes0: Box[], ctx: Ctx, tagOf: (b: Box) => { tag: string; att
     prevBottom = row.top + Math.max(...row.items.map((b) => b.top - row.top + b.height));
   }
   return { lines, first, prevBottom };
+}
+
+/** 계획에 h2 가 없을 때 대신 h2 로 올려도 되는 글자 — 짧은 한두 줄. 연락처·안내 같은 문단은 제목이 아니다 (8-2 1항) */
+export const headingLike = (t: TextInfo) => t.lines.filter((l) => l.trim()).length <= 2 && t.text.replace(/\s+/g, '').length <= 30;
+
+/**
+ * 사진 띠 경계가 이미지로 남길 글자를 가로지르면 띠 끝을 글자 밖으로 당긴다 — 반쯤 걸친 글자는 사진 띠 alt 에도, 배경의 <img alt> 로도
+ * 못 들어가 alt 없이 배경에 구워졌다 (2026-11-30). 글자는 배경 쪽에서 제 <img alt>(제목이면 <hN>)가 된다.
+ * 당기면 띠가 거의 없어질 때만 반대로 띠를 늘려 글자를 품는다 (그 글자는 사진 띠 alt 에 붙는다)
+ */
+export function fitPhoto<P extends { y0: number; y1: number }>(p: P, kept: TextInfo[], sec: { y0: number; y1: number }): P {
+  let { y0, y1 } = p;
+  for (let pass = 0; pass < 3; pass++) {
+    const cross = kept.filter((t) => (t.b[1] < y0 && t.b[3] > y0) || (t.b[1] < y1 && t.b[3] > y1));
+    if (!cross.length) break;
+    for (const t of cross) {
+      const top = t.b[1] < y0 && t.b[3] > y0;
+      const n0 = top ? Math.ceil(t.b[3]) : y0;
+      const n1 = top ? y1 : Math.floor(t.b[1]);
+      if (n1 - n0 >= 20) [y0, y1] = [n0, n1];
+      else [y0, y1] = [Math.max(sec.y0, Math.min(y0, Math.floor(t.b[1]))), Math.min(sec.y1, Math.max(y1, Math.ceil(t.b[3])))];
+    }
+  }
+  return { ...p, y0, y1 };
 }
 
 /** 배경 구간 [a,b) 를 세로 maxH(기본 3000px) 이하 조각으로. 자르는 위치는 글자 bounds 가 걸치지 않는 곳 */
@@ -539,7 +614,7 @@ export function sectionStrips(
       .filter((t) => mid(t) >= y0 && mid(t) < y1)
       // 제목을 먼저 (좌우로 나란한 제목·본문은 띠를 못 나눠 한 띠에 들어간다 — alt 를 제목부터 읽게), 그다음 위→아래, 왼→오
       .sort((p, q) => cutLevel(p) - cutLevel(q) || p.b[1] - q.b[1] || p.b[0] - q.b[0]);
-    const alt = inside.map((t) => t.text.replace(/\s+/g, ' ').trim()).filter(Boolean).join(' · ');
+    const alt = inside.map((t) => altOf(t.text)).filter(Boolean).join(' · ');
     const lvls = inside.map((t) => levelOf.get(t.id));
     const level = inside.length && lvls.every((l) => l) ? Math.min(...(lvls as number[])) : undefined;
     strips.push({ y0, y1, alt, level });
@@ -557,7 +632,7 @@ function baseCss(p: string, W: number, usedFonts: Map<string, Set<number>>, targ
 .${p}{font-family:'Pretendard',${FALLBACK_FAMILY};word-break:keep-all;overflow-wrap:anywhere;text-align:left;line-height:1.2;letter-spacing:normal;text-transform:none;text-indent:0;font-weight:400;font-style:normal;font-size:16px;padding:0;border:0;font-kerning:normal;font-variant-ligatures:normal;font-feature-settings:normal;font-optical-sizing:auto}
 .${p}.${p} *{box-sizing:border-box;margin:0;padding:0;border:0;font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit;text-decoration:none;vertical-align:baseline}
 .${p} .${p}-s{display:block}
-.${p} .${p}-sec{background-repeat:no-repeat;background-position:center top;overflow:hidden}
+.${p} .${p}-sec{background-repeat:no-repeat;background-position:center top;display:flow-root}
 .${p} .${p}-row{display:flex;align-items:flex-start}
 .${p} .${p}-row>*{flex:none;white-space:nowrap}
 .${p} img.${p}-img{display:block;width:100%;max-width:none;height:auto;float:none}
@@ -603,9 +678,23 @@ export function keepMap(summary: PsdSummary, plan: Plan, openmarket = false): Ma
   if (openmarket) for (const id of clipped) if (!m.has(id)) m.set(id, '클리핑 마스크로 칠한 글자 (오픈마켓은 CSS 로 못 옮김)');
   // 섹션 이미지 모드: 글자가 전부 이미지에 들어가므로(글자는 alt 에 남음) HTML 글자 대조·겹침 경고에서 빠지도록 모두 '이미지에 남긴 글자'로 등록
   if (openmarket && OPENMARKET_SECTION_IMAGE) for (const t of summary.texts) if (!m.has(t.id) && t.text.trim()) m.set(t.id, '오픈마켓 섹션 이미지에 들어간 글자');
-  // 고도몰은 클리핑된 글자를 계획이 이미지로 남기라고 해도 실제 글자로 둔다 (규칙 4절 표, 사용자 지시 2026-11-23: 제목·검색 유지)
+  // 고도몰도 클리핑된 글자에 기울임·획·그림자·광선 등 효과가 더 걸리면 이미지로 (규칙 4절 표, 사용자 지시 2026-11-30).
+  // 합성 이미지에는 PSD 가 그린 글자 획·효과가 들어 있어, 획이 가는 브라우저 글자 모양으로 칠하면 어긋나 얼룩져 보인다. 제목이면 <h2><img alt> 로 남는다
+  if (!openmarket) for (const t of summary.texts) if (clipped.has(t.id) && !m.has(t.id)) {
+    const r = clipFxReason(t);
+    if (r) m.set(t.id, r);
+  }
+  // 고도몰은 효과 없는 클리핑 글자는 계획이 이미지로 남기라고 해도 실제 글자로 둔다 (규칙 4절 표, 사용자 지시 2026-11-23: 제목·검색 유지)
   for (const k of plan.keepInImage || []) if (!m.has(k.id) && (openmarket || !clipped.has(k.id))) m.set(k.id, k.reason || '계획에서 이미지로');
   return m;
+}
+
+/** 클리핑된 글자에 더 걸린 효과 — 있으면 이미지로 굽는 이유, 없으면 null (그라데이션만 칠한 글자는 background-clip 으로 그대로) */
+// 글자 모양 밖·가장자리를 바꾸는 효과 (색만 바꾸는 색상·그라데이션·패턴 오버레이는 클리핑 이미지에 덮여 어긋날 것이 없어 뺀다)
+const CLIP_FX_NAME: Record<string, string> = { dropShadow: '그림자', innerShadow: '내부 그림자', outerGlow: '광선', innerGlow: '내부 광선', bevel: '경사', satin: '새틴', stroke: '획' };
+export function clipFxReason(t: TextInfo): string | null {
+  const fx = [t.italic && '기울임', t.stroke && '획', t.glow && '광선', t.shadows?.length && '그림자', ...(t.fx ?? []).map((f) => CLIP_FX_NAME[f])].filter((x): x is string => !!x);
+  return fx.length ? `클리핑 마스크로 칠한 글자에 효과(${[...new Set(fx)].join('·')})가 더 있어 글자로 옮기면 어긋남` : null;
 }
 
 /** 가로선 y 가 글자(빈 글자 제외)를 가로지르는지 */
@@ -652,8 +741,9 @@ function normalizeSections(plan: Plan, summary: PsdSummary, warnings: Check[]): 
     return { id, name: (s.name || '').trim() || `섹션 ${i + 1}`, y0, y1 };
   });
   if (fixed) warnings.push(warn('계획의 섹션 경계에 빈틈·겹침이 있어 이어지게 고쳤습니다.', 'plan'));
-  // 섹션 배경 블록은 overflow:hidden 이라 경계가 글자를 가로지르면 글자가 반쯤 잘려 보인다 (위치 대조는 기준선만 봐서 못 잡음)
-  // → 앞뒤 경계 사이에서 가장 가까운 빈 곳으로 경계를 옮긴다. 옮길 곳이 없을 때만 그대로 두고 알린다
+  // 섹션 경계가 글자를 가로지르면 배경 이미지가 글자 중간에서 나뉜다 (예전엔 배경 블록이 overflow:hidden 이라 글자가 반쯤 잘려 보였다.
+  // 2026-11-30 고도몰은 display:flow-root 로 바꿔 글자는 잘리지 않음 — 웹폰트 글자가 PSD 상자보다 커서 사진 띠 경계 위로 삐져나가면
+  // 윗획이 잘려 「확보로」가 「왁모도」로 보였다, 게시판 HUAWEI) → 앞뒤 경계 사이에서 가장 가까운 빈 곳으로 경계를 옮긴다. 옮길 곳이 없을 때만 그대로 두고 알린다
   for (let i = 1; i < sections.length; i++) {
     const s = sections[i];
     const y = clearCut(summary.texts, s.y0, sections[i - 1].y0 + 1, s.y1 - 1);
@@ -717,7 +807,7 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
   const usable = summary.texts.filter((t) => t.text.trim() && t.b[2] > t.b[0]);
   const htmlTexts = usable.filter((t) => !keepReason.has(t.id));
   const keptTexts = usable.filter((t) => keepReason.has(t.id));
-  const kept: KeptText[] = keptTexts.map((t) => ({ id: t.id, text: t.text.replace(/\s+/g, ' ').trim(), reason: keepReason.get(t.id)! }));
+  const kept: KeptText[] = keptTexts.map((t) => ({ id: t.id, text: altOf(t.text), reason: keepReason.get(t.id)! }));
 
   const images: PlanImage[] = [];
   const sections: SectionOut[] = [];
@@ -745,7 +835,9 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
         // 제목 띠는 <hN> 로 감싼다 — 이미지 그대로라 안 깨지고, 검색·AI 는 alt 를 제목 글자로 읽는다 (8-2 1항). 에디터가 hN 을 지워도 이미지는 남는다
         parts.push(s.level ? `  <h${s.level} style="margin:0;padding:0">${img}</h${s.level}>` : `  ${img}`);
       });
-      sections.push({ id: sid, name: sec.name, html: [`<div class="${prefix}-${sid}">`, ...parts, '</div>'].join('\n'), css: '', notes: '', raw: '' });
+      // 대제목 띠가 없는 섹션(글자 없는 사진 섹션 등)은 섹션 이름으로 묶는다 (8-2 1·2항)
+      const named = strips.some((s) => s.level === 2) ? '' : ` aria-label="${escAttr(sec.name)}"`;
+      sections.push({ id: sid, name: sec.name, html: [`<div class="${prefix}-${sid}"${named}>`, ...parts, '</div>'].join('\n'), css: '', notes: '', raw: '' });
       continue;
     }
     const inSec = (t: TextInfo) => t.baseline >= sec.y0 && t.baseline < sec.y1;
@@ -762,7 +854,7 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
       const y1 = Math.min(summary.height, Math.ceil(bx.top + bx.height));
       if (x1 <= x0 || y1 <= y0) continue;
       const file = `${sid}_txt${tn}-${txtSlug(bx.t.text)}.jpg`;
-      images.push({ file, kind: 'txt', source: 'composite', x0, y0, x1, y1, alt: bx.t.text.replace(/\s+/g, ' ').trim() });
+      images.push({ file, kind: 'txt', source: 'composite', x0, y0, x1, y1, alt: altOf(bx.t.text) });
       Object.assign(bx.style, {
         color: 'transparent',
         '-webkit-text-fill-color': 'transparent',
@@ -778,8 +870,9 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
     }
 
     // 제목: 계획의 단계, 섹션에 2단계가 없으면 가장 큰 글자를 h2 로 (8-2 1항)
+    // 이미지에 남긴 글자도 단계를 받는다 — 제목이면 <hN><img alt="원문"></hN> 으로 나가므로, 그 다음 글자가 대신 h2 가 되지 않게 (2026-11-30)
     const levelOf = new Map<number, number>();
-    for (const t of secTexts) {
+    for (const t of [...secTexts, ...keptTexts.filter(inSec)]) {
       const lv = headings[String(t.id)];
       if (lv) levelOf.set(t.id, lv);
     }
@@ -789,8 +882,10 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
       for (const [id, lv] of levelOf) if (lv === 2) levelOf.set(id, 3);
       levelOf.set(biggest.id, 2);
     }
-    if (secTexts.length && ![...levelOf.values()].includes(2)) {
-      const big = secTexts.reduce((a, b) => (b.size > a.size ? b : a));
+    // 대신 고르는 h2 는 제목 모양(짧은 한두 줄)인 글자만 — 연락처·안내 문단을 제목으로 올리지 않는다. 없으면 h2 없이 섹션 이름(aria-label)으로 묶는다
+    const fallback = ![...levelOf.values()].includes(2) ? secTexts.filter(headingLike) : [];
+    if (fallback.length) {
+      const big = fallback.reduce((a, b) => (b.size > a.size ? b : a));
       levelOf.set(big.id, 2);
       if (Object.keys(headings).length) warnings.push(warn(`${sid} ${sec.name}: 계획에 대제목(h2)이 없어 가장 큰 글자 "${big.text.trim().slice(0, 20)}"를 h2 로 했습니다.`, 'plan'));
     }
@@ -810,7 +905,7 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
     // 사진 띠: 섹션 안으로 자르고, HTML 글자와 겹치면 빼서 배경으로 둔다 (겹치면 글자가 두 번 보임)
     const photos = (plan.photos || [])
       .filter((p) => p.section === sid)
-      .map((p) => ({ ...p, y0: Math.max(sec.y0, Math.round(p.y0)), y1: Math.min(sec.y1, Math.round(p.y1)) }))
+      .map((p) => fitPhoto({ ...p, y0: Math.max(sec.y0, Math.round(p.y0)), y1: Math.min(sec.y1, Math.round(p.y1)) }, keptTexts, sec))
       .filter((p) => {
         if (p.y1 - p.y0 < 20) return false;
         const hit = secTexts.concat(htmlTexts.filter((t) => !inSec(t))).filter((t) => !(t.b[3] <= p.y0 || t.b[1] >= p.y1));
@@ -858,7 +953,7 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
       const baseAlt = p.alt || sec.name;
       const inPhoto = keptTexts
         .filter((t) => t.b[1] >= p.y0 && t.b[3] <= p.y1)
-        .map((t) => t.text.replace(/\s+/g, ' ').trim())
+        .map((t) => altOf(t.text))
         .filter((s) => s.replace(/\s/g, '').length >= 2 && !baseAlt.includes(s));
       const alt = inPhoto.length ? `${baseAlt} — ${[...new Set(inPhoto)].join(' · ')}` : baseAlt;
       // 세로 3000px 넘는 사진 띠는 같은 높이로 나눈다 (용량·업로드 한도, 규칙 6절). alt 는 첫 조각에, 이어지는 조각은 같은 사진이라 빈 alt
@@ -884,8 +979,8 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
 
     const out: string[] = [];
     out.push(`<!-- ${sid} ${sec.name.replace(/--+/g, '-').replace(/[<>]/g, '')} -->`);
-    const labelAttr = all.length ? ` aria-labelledby="${hid}"` : ` aria-label="${escAttr(sec.name)}"`;
-    out.push(goodomall ? `<section class="${prefix}-s"${labelAttr}>` : `<div class="${prefix}-${sid}"${all.length ? '' : ` aria-label="${escAttr(sec.name)}"`}>`);
+    // 섹션 여는 태그는 블록을 다 그린 뒤 채운다 — h2(id) 가 실제로 나갔을 때만 aria-labelledby, 아니면 섹션 이름 aria-label
+    const openAt = out.push('') - 1;
     for (const blk of blocks) {
       const url = `${base}/${blk.file}`;
       const h = blk.y1 - blk.y0;
@@ -907,12 +1002,21 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
         // 효과(그림자·획·광선)는 bounds 밖으로 퍼진다 → 그만큼 넓게 덧그린다
         const fxPad = Math.max(0, ...(t.shadows || []).map((sh) => Math.max(Math.abs(sh.x), Math.abs(sh.y)) + sh.blur * 1.5), (t.fx || []).some((f) => ['stroke', 'outerGlow'].includes(f)) ? t.size * 0.5 : 0);
         const pad = Math.ceil(Math.max(6, t.size * 0.3, fxPad + 4));
-        const px0 = Math.max(0, t.b[0] - pad);
-        const py0 = Math.max(blk.y0, t.b[1] - pad);
-        const px1 = Math.min(W, t.b[2] + pad);
-        const py1 = Math.min(blk.y1, t.b[3] + pad);
+        let px0 = Math.max(0, t.b[0] - pad);
+        let py0 = Math.max(blk.y0, t.b[1] - pad);
+        let px1 = Math.min(W, t.b[2] + pad);
+        let py1 = Math.min(blk.y1, t.b[3] + pad);
+        // 여백(효과 폭 포함)이 옆 HTML 글자에 닿으면 그쪽 가장자리만 그 글자 앞까지 자른다 — 여백 때문에 alt 를 잃지 않게 (2026-11-30).
+        // 글자 본체끼리 겹칠 때만 진짜 겹침
+        const hits = (o: TextInfo) => !(o.b[2] <= px0 || o.b[0] >= px1 || o.b[3] <= py0 || o.b[1] >= py1);
+        for (const o of htmlTexts.filter(hits)) {
+          if (o.b[1] >= t.b[3]) py1 = Math.min(py1, Math.floor(o.b[1]));
+          else if (o.b[3] <= t.b[1]) py0 = Math.max(py0, Math.ceil(o.b[3]));
+          else if (o.b[0] >= t.b[2]) px1 = Math.min(px1, Math.floor(o.b[0]));
+          else if (o.b[2] <= t.b[0]) px0 = Math.max(px0, Math.ceil(o.b[2]));
+        }
         if (px1 <= px0 || py1 <= py0) continue;
-        const clash = htmlTexts.find((o) => !(o.b[2] <= px0 || o.b[0] >= px1 || o.b[3] <= py0 || o.b[1] >= py1));
+        const clash = htmlTexts.find(hits);
         // 글자는 이웃 블록에 있고 여백·효과만 이 블록에 걸친 경우: 효과가 있으면 그 부분만 조용히 덧그리고 넘어간다 (경고·<img> 는 글자가 있는 블록에서)
         if (t.b[3] <= blk.y0 || t.b[1] >= blk.y1) {
           if (fxPad && !clash) patches.push([px0, py0, px1, py1]);
@@ -920,15 +1024,17 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
         }
         // 글자 본체가 블록 안이면 <img alt> 로 뺀다 — 여백은 위에서 블록 안으로 잘라 두었다 (섹션 경계가 글자에 가까워도 alt 를 잃지 않게)
         const inside = t.b[1] >= blk.y0 && t.b[3] <= blk.y1;
-        if (!clash && inside) {
+        if (!clash && inside && !symbolOnly(t.text)) {
           tn++;
           const file = `${sid}_txt${tn}-${txtSlug(t.text)}.jpg`;
-          const alt = t.text.replace(/\s+/g, ' ').trim();
+          const alt = altOf(t.text);
           images.push({ file, kind: 'txt', source: 'composite', x0: px0, y0: py0, x1: px1, y1: py1, alt });
           blk.boxes.push({ t, top: py0, left: px0, width: px1 - px0, height: py1 - py0, size: t.size, html: '', style: {}, img: { src: `${base}/${file}`, alt } });
           continue;
         }
         patches.push([px0, py0, px1, py1]);
+        // 기호뿐인 아이콘(📞 등)은 배경에 그려도 잃는 정보가 없다 → 경고하지 않는다
+        if (symbolOnly(t.text)) continue;
         if (clash) warnings.push(warn(`이미지에 남긴 "${t.text.trim().slice(0, 12)}" 영역이 HTML 글자 "${clash.text.trim().slice(0, 12)}"와 겹쳐 배경에 그렸습니다 — 이 글자는 alt 가 없고, 겹친 글자가 두 번 보일 수 있습니다.`, 'plan'));
         else warnings.push(warn(`이미지에 남긴 "${t.text.trim().slice(0, 12)}"가 배경 경계에 걸려 배경에 그렸습니다 — 이 글자는 HTML 에 alt 가 없습니다.`, 'plan'));
       }
@@ -939,9 +1045,10 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
       const over = r.prevBottom - h;
       // 배경 세로 크기는 min-height 와 같은 식으로 적는다 — `100% auto` 는 폭×비율로 따로 계산돼 소수점 반올림 차이(0.x~1px)로
       // 블록 이음매에 흰 줄이 생기고, `100% 100%` 는 글자가 넘쳐 블록이 커지면(over>0) 배경이 세로로 늘어난다 (2026-11-27, 규칙 7-2)
-      // 단, 폭이 화면 따라 바뀌는 오픈마켓 래퍼(width:100%)에서는 세로만 px 로 고정하면 배경이 가로로만 늘어 찌그러지므로 비율 유지(100% auto)
+      // 단, 오픈마켓은 래퍼 폭이 화면 따라 줄어든다(ESM width:100%, 나머지 max-width:OWpx) — 세로만 px 로 고정하면 좁은 화면에서
+      // 배경이 가로로만 눌려 찌그러지므로 비율 유지(100% auto). 세로 고정은 calc(var(--u)) 로 폭과 함께 줄어드는 고도몰만
       const hu = ctx.u(h);
-      const fluidOm = !goodomall && !!rules?.noMaxWidth && OPENMARKET_FLUID_WRAPPER;
+      const fluidOm = !goodomall;
       const bgStyle = `${over > 0 ? `margin-bottom:${ctx.u(-over)};` : ''}background-image:url('${url}');background-size:100% ${fluidOm ? 'auto' : hu};min-height:${hu};padding-top:${ctx.u(r.first)}`;
       // 고도몰은 나머지(no-repeat·위치·overflow)를 공통 CSS .-sec 에, 오픈마켓은 <style> 을 못 써서 인라인으로
       out.push(
@@ -952,9 +1059,15 @@ export function generateMarkup(meta: GenerateMeta, summary: PsdSummary, plan0: P
       out.push(...r.lines);
       out.push('  </div>');
     }
+    const named = ` aria-label="${escAttr(sec.name)}"`;
+    out[openAt] = goodomall ? `<section class="${prefix}-s"${idDone ? ` aria-labelledby="${hid}"` : named}>` : `<div class="${prefix}-${sid}"${idDone ? '' : named}>`;
     out.push(goodomall ? '</section>' : '</div>');
     sections.push({ id: sid, name: sec.name, html: out.join('\n'), css: '', notes: '', raw: '' });
   }
+
+  // 문서 첫 <img> 는 첫 화면 — 지연 로딩하지 않는다 (8-2 11항). 배경 블록 안 이미지 글자처럼 사진 띠보다 먼저 나오는 이미지도 포함
+  const firstSec = sections.find((s) => /<img\b/.test(s.html));
+  if (firstSec) firstSec.html = firstSec.html.replace(/<img\b[^>]*>/, (tag) => tag.replace('loading="lazy" decoding="async"', 'loading="eager" fetchpriority="high"'));
 
   // G마켓·옥션(ESM): 상세 이미지 최대 100장 [공식 가이드] — 섹션 이미지를 띠로 나누면 장수가 는다
   if (rules?.maxImgRatio && images.length > 100) warnings.push(warn(`이미지가 ${images.length}장입니다 — G마켓·옥션은 최대 100장입니다 (7-4). 섹션을 합치거나 제목 수를 줄여 주세요.`));

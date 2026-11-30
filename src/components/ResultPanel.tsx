@@ -23,13 +23,18 @@ import { copyText, useCopy } from '../lib/clipboard';
 import { ago, fmtDur, secMs } from '../lib/time';
 import ReconvertDialog from './ReconvertDialog';
 import ReviewPanel from './ReviewPanel';
-import { reviewText, type ClaudeReview, type ReviewPass } from '../lib/review';
+import { reviewErrors, reviewSummary, type ClaudeReview, type ReviewPass } from '../lib/review';
+import type { Job } from '../lib/jobs';
 import { useFrameHeight } from '../lib/useFrameHeight';
+import { ImgBadge, NoPsdHead, useServerImages, type NoPsdInfo } from './NoPsd';
 
 interface Props {
   run: RunState;
   result: Result | null;
-  loaded: Loaded;
+  /** PSD 를 연 상태. null = 이 PC 에 PSD 가 없는 저장 작업을 연 것 (noPsd 와 함께) — 저장된 HTML 로 할 수 있는 일만 보인다 */
+  loaded: Loaded | null;
+  /** PSD 없이 연 저장 작업 (2026-11-30 — 따로 있던 「저장된 결과」 화면을 결과 화면으로 합침) */
+  noPsd?: NoPsdInfo;
   revisionCount: number;
   /** 섹션 id → 고칠 내용 */
   onRevise: (feedback: Record<string, string>) => void;
@@ -49,6 +54,10 @@ interface Props {
   onUndoUpload?: () => void;
   /** 「문제 자동 수정」 — 구조 계획으로 고칠 수 있는 점검만 모아 Claude 1회, 나아졌을 때만 바꿈 (코드 생성 방식) */
   onAutoFix?: () => void;
+  /** 재검증에서 Claude 가 낸 구조 계획 수정 요청으로 바로 자동 수정 (2026-11-30) — 「수정」에서 손본 결과에는 쓰지 않는다 (고침이 사라지므로) */
+  onReviewFix?: (text: string, key: string) => void;
+  /** 재검증이 끝날 때마다 요약을 작업 기록에 남긴다 (변환 이력에서 반복되는 지적을 모으는 데 씀) */
+  onReviewDone?: (summary: NonNullable<Job['review']>) => void;
   /** 에디터 테스트 화면으로 넘어가 지금 결과를 불러온다 */
   onOpenTester?: () => void;
   /** 지난 자동 수정 결과 안내 */
@@ -138,30 +147,9 @@ function runProgress(run: RunState): { step: Step; pct: number; label: string } 
 
 const LEVEL_ORDER = { error: 0, warn: 1, ok: 2 } as const;
 
-/** 자동으로 못 고치는 문제를 관리자에게 넘길 때 붙여넣을 진단 정보 (PSD·계획·점검·위치 어긋남) */
-function diagnostics(result: Result, loaded: Loaded, run: RunState, review?: { passes: ReviewPass[]; claude?: ClaudeReview }) {
-  const s = loaded.summary;
-  const plan = result.bundle.plan;
-  const bad = (result.layout?.items ?? []).filter((i) => i.dy != null && !i.ok);
-  return [
-    `[Pagefy 진단] ${new Date().toLocaleString('ko-KR')}`,
-    `PSD: ${loaded.file.name} · ${fmtBytes(loaded.file.size)} · ${s.width}×${s.height}px · 텍스트 레이어 ${s.texts.length}개`,
-    `제품: ${result.meta.productName} (${result.meta.slug}) · 채널 ${result.meta.channel} · 이미지 ${result.baseUrl}/`,
-    `생성: ${plan.engine === 'code' ? '코드 생성' : '섹션별 Claude'} · 모델 ${run.model ?? '-'} · 섹션 ${plan.sections.length}개 · 사진 ${plan.photos?.length ?? 0}장 · 이미지 ${result.images.length}장`,
-    `섹션: ${plan.sections.map((x) => `${x.id} ${x.name} (${x.y0}~${x.y1})`).join(' / ')}`,
-    '',
-    '점검 (오류·확인):',
-    ...result.checks.filter((c) => c.level !== 'ok').map((c) => `- [${c.level === 'error' ? '오류' : '확인'}${isPlanFixable(c) ? '·자동수정대상' : ''}] ${c.message}`),
-    ...(review?.passes.length ? ['', reviewText(review.passes, review.claude)] : []),
-    ...(bad.length ? ['', `위치 어긋남 ${bad.length}개 (#id "글자" 세로/가로 px, +는 PSD보다 아래·오른쪽):`, ...bad.slice(0, 30).map((i) => `- #${i.id} "${i.text}" ${i.dy}/${i.dx ?? '줄바꿈 다름'}`)] : []),
-    '',
-    `브라우저: ${navigator.userAgent}`,
-  ].join('\n');
-}
-
-export default function ResultPanel({ run, result, loaded, revisionCount, onRevise, onCancel, onResume, onRetry, resumeLabel, upload, onUpload, onUploadReset, onUndoUpload, onAutoFix, onOpenTester, autoFix, godo, regLink, onRegLink, savedEdit = null, onSaveEdit, onReconvert, reconvertBlocked, prevAt, onRestorePrev }: Props) {
+export default function ResultPanel({ run, result, loaded, noPsd, revisionCount, onRevise, onCancel, onResume, onRetry, resumeLabel, upload, onUpload, onUploadReset, onUndoUpload, onAutoFix, onReviewFix, onReviewDone, onOpenTester, autoFix, godo, regLink, onRegLink, savedEdit = null, onSaveEdit, onReconvert, reconvertBlocked, prevAt, onRestorePrev }: Props) {
   const [reconvOpen, setReconvOpen] = useState(false);
-  /** 마크업 재검증 3단계 결과 (진단 정보 복사에 붙인다) */
+  /** 마크업 재검증 3단계 결과 (복사 막기 기준) */
   const [review, setReview] = useState<{ passes: ReviewPass[]; claude?: ClaudeReview }>({ passes: [] });
   const [tab, setTab] = useState<Tab>('preview');
   // 「수정」 — 실수 방지로 「저장」해야만 복사에 들어간다 (2026-11-25 사용자).
@@ -170,8 +158,6 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
   const use = useMemo(() => imageUse(result?.parsed.html ?? ''), [result?.parsed.html]);
   const [draft, setDraft] = useState<string | null>(null);
   useEffect(() => setDraft(null), [result?.parsed.html]);
-  // 결과·저장한 고침이 바뀌면 지난 재검증은 버린다 (새 검토가 끝나기 전에 진단 정보를 복사해도 옛 내용이 붙지 않게)
-  useEffect(() => setReview({ passes: [] }), [result, savedEdit]);
   // 버리기·되돌리기 때 편집 화면을 새로 그리게 (SeEditBox resetKey)
   const [editKey, setEditKey] = useState(0);
   const dropDraft = () => (setDraft(null), setEditKey((k) => k + 1));
@@ -184,7 +170,9 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
   const [zipping, setZipping] = useState(false);
   const [zipError, setZipError] = useState<string | null>(null);
   const running = run.phase === 'running';
-  const auto = result ? layoutFeedback(result, loaded) : {};
+  const auto = result && loaded ? layoutFeedback(result, loaded) : {};
+  // PSD 없이 연 저장 작업: 이미지가 서버에 다 있는지가 복사해도 되는지의 기준 (이 PC 에서는 이미지를 다시 만들 수 없음)
+  const { img, recheck } = useServerImages(noPsd?.job ?? null, result?.parsed.html ?? '', result?.baseUrl.replace(/\/+$/, '') ?? '', !!noPsd?.imageServer);
   // 코드 생성 방식은 위치를 PSD 값으로 계산하므로 Claude 에게 위치 수정을 보내지 않는다 (옛 섹션 방식 결과에만)
   const codeEngine = result?.bundle.plan.engine === "code";
   const autoCount = codeEngine ? 0 : Object.keys(auto).length;
@@ -193,9 +181,9 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
   const stepIdx = STEPS.findIndex(([k]) => k === prog.step);
 
   // 점검 목록은 결과가 바뀔 때만 나눈다 (만드는 중엔 진행 표시 때문에 자주 다시 그려짐)
-  const { issues, passed, fixable, codeSide, nErr, nWarn, layoutOff } = useMemo(() => {
+  const { issues, passed, fixable, nErr, nWarn } = useMemo(() => {
     const sorted = result ? [...result.checks].sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]) : [];
-    const g = { issues: [] as Check[], passed: [] as Check[], fixable: [] as Check[], codeSide: [] as Check[], nErr: 0, nWarn: 0 };
+    const g = { issues: [] as Check[], passed: [] as Check[], fixable: [] as Check[], nErr: 0, nWarn: 0 };
     for (const c of sorted) {
       if (c.level === 'ok') {
         g.passed.push(c);
@@ -204,21 +192,30 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
       g.issues.push(c);
       if (c.level === 'error') g.nErr++;
       else g.nWarn++;
-      /** 구조 계획으로 고칠 수 있는 문제 / 코드 쪽이라 자동으로 못 고치는 문제 */
-      (isPlanFixable(c) ? g.fixable : g.codeSide).push(c);
+      /** 구조 계획으로 고칠 수 있는 문제 (「문제 자동 수정」 대상) */
+      if (isPlanFixable(c)) g.fixable.push(c);
     }
-    return { ...g, layoutOff: !!result?.layout?.items.some((i) => i.dy != null && !i.ok) };
+    return g;
   }, [result]);
   /** 재검증(코드 3단계·Claude 정밀 검토)이 아직 도는 중 */
   const [reviewBusy, setReviewBusy] = useState(false);
   /** 재검증에서 나온 오류 수 (코드 단계 + Claude) */
-  const reviewErr = review.passes.reduce((n, p) => n + p.findings.filter((x) => x.level === 'error').length, 0) + Object.values(review.claude?.passes ?? {}).reduce((n, fs) => n + fs.filter((x) => x.level === 'error').length, 0);
-  const errTotal = nErr + reviewErr;
+  const errTotal = nErr + reviewErrors(review.passes, review.claude);
   /** 받아 가기 상자 상태: busy = 검토 중 · blocked = 오류 남음(확인 체크해야 복사) · ready */
-  const gate: 'busy' | 'blocked' | 'ready' = errTotal > 0 ? 'blocked' : reviewBusy ? 'busy' : 'ready';
+  //  PSD 없이 연 작업은 재검증 대신 이미지 서버 확인으로 (checking = busy · missing = blocked, 확인 체크로 넘길 수 없음)
+  const gate: 'busy' | 'blocked' | 'ready' = noPsd
+    ? img.state === 'checking' ? 'busy' : img.state === 'missing' ? 'blocked' : 'ready'
+    : errTotal > 0 ? 'blocked' : reviewBusy ? 'busy' : 'ready';
   /** 오류가 남은 채로 복사하겠다는 확인 — 결과·고침이 바뀌면 다시 묻는다 */
   const [copyAck, setCopyAck] = useState(false);
-  useEffect(() => setCopyAck(false), [result, savedEdit]);
+  /** 오류가 남았는데 아직 확인 체크 전 — 복사 단계가 잠긴다. PSD 없이 연 작업은 서버에 없는 이미지가 있으면 잠근다 */
+  const locked = noPsd ? img.state === 'missing' : gate === 'blocked' && !copyAck;
+  const canAutoFix = !noPsd && gate === 'blocked' && fixable.length > 0 && !!onAutoFix;
+  // 결과·저장한 고침이 바뀌면 지난 재검증은 버리고(옛 검토 오류로 복사를 막지 않게) 확인도 다시 묻는다
+  useEffect(() => {
+    setReview({ passes: [] });
+    setCopyAck(false);
+  }, [result, savedEdit]);
   const openmarket = result?.meta.channel === 'openmarket';
   /** 이미지 서버 자동 업로드를 쓸 수 있음 (서버에 접속 정보가 있을 때만 App 이 넘겨준다) */
   const autoUpload = !!(upload && onUpload);
@@ -236,6 +233,8 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
     if (!result) return;
     if (dirty) return; // 저장하지 않은 고침이 있으면 복사하지 않는다 (단추도 막혀 있음)
     const html = edited ?? copySection(result.parsed.html);
+    // PSD 없이 연 작업: 이미지는 이미 서버에 있는지 확인했다 (잘라 둔 이미지·업로드 없음)
+    if (noPsd) return copy('html', html);
     // HTML 이 가리키는 이미지가 결과에 다 있는지 (자르기에 실패한 이미지가 있으면 붙여넣은 페이지에 빈칸이 생긴다)
     const have = new Set(result.images.map((im) => im.file));
     // 이미지 주소 = baseUrl/파일명 — 주소 뒤 따옴표·괄호·공백 앞까지가 파일명
@@ -287,7 +286,9 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
   );
 
   return (
-    <section className="panel">
+    <section className="panel" id="pf-result">
+      {noPsd && result && <NoPsdHead info={noPsd} html={result.parsed.html} name={result.meta.productName || noPsd.job.fileName.replace(/\.psd$/i, '')} />}
+      {!noPsd && (
       <div className="reconv__head">
         <h2 className="panel__title">결과 {revisionCount > 0 && <small>(수정 {revisionCount}회)</small>}</h2>
         {/* 결과가 마음에 안 들 때 — 설정 패널을 펼치지 않고 여기서 바로 (2026-11-27) */}
@@ -310,6 +311,7 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
           </div>
         )}
       </div>
+      )}
       {onReconvert && <ReconvertDialog open={reconvOpen} onClose={() => setReconvOpen(false)} onConfirm={onReconvert} blocked={reconvertBlocked} revisions={revisionCount} />}
 
       {running && (
@@ -388,8 +390,9 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
           {/* 순서 (2026-11-27 사용자): ① 검토·문제 고치기 → ② 이미지 올리고 HTML 복사. 문제가 남았는데 복사부터 누르게 하지 않는다 */}
           {/* 마크업 재검증 3단계 (2026-11-27 사용자) — 자동 점검과 따로, 만든 마크업만 다시 읽어 규칙·플랫폼 / 검색 최적화·alt·마크업 / PSD 레이어 대응을 본다 */}
           {/* Claude 에게 구조 계획을 새로 받은 결과(run.planMs 있음)면 정밀 검토까지 자동. 「비용 없음」 다시 계산·이전 결과로 되돌리기·다시 연 작업은 단추로 (코드 리뷰 지적 2026-11-27) */}
-          <div id="pf-review" />
-          <ReviewPanel result={result} loaded={loaded} html={edited ?? result.parsed.html} onDone={(passes, claude) => setReview({ passes, claude })} onBusy={setReviewBusy} />
+          {loaded && <div id="pf-review" />}
+          {/* 재검증은 PSD 텍스트 레이어와 대조하므로 PSD 를 연 결과에만 */}
+          {loaded && <ReviewPanel result={result} loaded={loaded} html={edited ?? result.parsed.html} onDone={(passes, claude) => { setReview({ passes, claude }); if (!edited) onReviewDone?.(reviewSummary(passes, claude)); }} onBusy={setReviewBusy} onPlanFix={codeEngine && !edited && !running ? onReviewFix : undefined} />}
 
           {issues.length > 0 && (
             <ul className="checks">
@@ -400,20 +403,10 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
               ))}
             </ul>
           )}
-          {/* 문제 자동 수정: 고칠 수 있는 것(구조 계획)만 Claude 1회로, 나머지(코드 쪽)는 진단 정보 복사 */}
-          {codeEngine && (codeSide.length > 0 || autoFix) && (
-            <div className={`autofix ${autoFix ? (autoFix.ok ? 'is-ok' : 'is-kept') : ''}`}>
-              {autoFix && <p className="autofix__result">{autoFix.text}</p>}
-              {codeSide.length > 0 && (
-                <div className="autofix__row">
-                  <Button size="sm" onClick={() => copy('diag', diagnostics(result, loaded, run, review))}>
-                    {copied === 'diag' ? '복사됨' : copied === 'fail:diag' ? '복사 실패' : '진단 정보 복사'}
-                  </Button>
-                  <span className="autofix__note">
-                    나머지 {codeSide.length}건({layoutOff ? '위치 어긋남 등 ' : ''}마크업 코드 쪽 문제)은 Claude 에게 다시 시켜도 바뀌지 않아 자동으로 고치지 않습니다. 진단 정보를 복사해 관리자에게 보내 주세요.
-                  </span>
-                </div>
-              )}
+          {/* 문제 자동 수정 결과 (고칠 수 있는 것=구조 계획만 Claude 1회로) */}
+          {codeEngine && autoFix && (
+            <div className={`autofix ${autoFix.ok ? 'is-ok' : 'is-kept'}`}>
+              <p className="autofix__result">{autoFix.text}</p>
             </div>
           )}
           {passed.length > 0 && (
@@ -429,16 +422,22 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
           )}
 
 
-          <div className={`getit${gate !== 'ready' ? ' getit--hold' : ''}`}>
+          <div className="getit">
             {/* 머리: 제목 왼쪽, 점검 배지·걸린 시간 오른쪽 한 줄 */}
             <div className="getit__head">
             <h3 className="getit__title">
               {gate === 'ready' ? '마크업이 준비됐습니다' : '마무리'}
             </h3>
             <div className="getit__badges">
-              {errTotal > 0 && <span className="badge badge--error">오류 {errTotal}</span>}
-              {nWarn > 0 && <span className="badge badge--warn">확인 {nWarn}</span>}
-              <span className="badge badge--ok">통과 {passed.length}</span>
+              {noPsd ? (
+                <ImgBadge img={img} />
+              ) : (
+                <>
+                  {errTotal > 0 && <span className="badge badge--error">오류 {errTotal}</span>}
+                  {nWarn > 0 && <span className="badge badge--warn">확인 {nWarn}</span>}
+                  <span className="badge badge--ok">통과 {passed.length}</span>
+                </>
+              )}
               {/* 이번 변환(또는 수정 요청)에 걸린 시간 — 대부분은 Claude 구조 계획, 나머지는 이 PC 의 코드 생성·점검 */}
               {run.startedAt && run.endedAt && (
                 <Tip content={run.planMs !== undefined ? `구조 계획(Claude) ${fmtDur(run.planMs)} · 마크업 생성·점검(이 PC) ${fmtDur(secMs(run.endedAt - run.startedAt) - secMs(run.planMs))}` : '저장된 구조 계획으로 만들어 Claude 호출 없음'}>
@@ -455,12 +454,27 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
               <li className={`gstep gstep--${gate}`}>
                 <span className="gstep__no" aria-hidden="true">{gate === 'ready' ? <CheckMark className="gstep__ico" /> : 1}</span>
                 <div className="gstep__body">
+                  {noPsd ? (
+                    <p className="gstep__title">
+                      {img.state === 'checking' ? (
+                        <><span className="spinner" /> 이미지 서버 확인 중 {img.done}/{img.total} — 끝나면 복사할 수 있습니다</>
+                      ) : img.state === 'missing' ? (
+                        <span>
+                          이미지 서버에서 열리지 않는 이미지 <b>{img.missing.length}장</b> ({img.missing.slice(0, 3).join(', ')}{img.missing.length > 3 ? ' …' : ''}) — 그대로 붙여넣으면 빈칸이 됩니다. 이 PC 에는 PSD 가 없어 다시 올릴 수 없으니 위 「PSD 열기/선택」로 열어 「이미지 올리고 HTML 복사」를 눌러 주세요.{' '}
+                          <button type="button" className="link-btn" onClick={recheck}>다시 확인</button>
+                        </span>
+                      ) : (
+                        <span>{img.state === 'ok' ? `이미지 ${img.total}장 모두 이미지 서버에 있습니다` : '확인할 서버 이미지가 없습니다'}</span>
+                      )}
+                    </p>
+                  ) : (
                   <p className="gstep__title">
                     {gate === 'busy' ? <><span className="spinner" /> 재검증 진행 중 — 끝나면 결과를 보고 복사하세요</> : gate === 'blocked' ? <span>오류 <b>{errTotal}건</b>이 남아 있습니다</span> : <span>문제 없음{nWarn > 0 ? <small> · 확인 {nWarn}건은 참고만</small> : null}</span>}
                   </p>
-                  {gate !== 'ready' && (
+                  )}
+                  {!noPsd && gate !== 'ready' && (
                     <div className="gstep__actions">
-                      {gate === 'blocked' && fixable.length > 0 && onAutoFix && (
+                      {canAutoFix && (
                         <Button variant="primary" size="sm" disabled={running} onClick={onAutoFix}>
                           문제 자동 수정 ({fixable.length}건)
                         </Button>
@@ -470,25 +484,25 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
                       </Button>
                     </div>
                   )}
-                  {gate === 'blocked' && fixable.length > 0 && onAutoFix && (
+                  {canAutoFix && (
                     <p className="gstep__note">구조 계획으로 고칠 수 있는 문제만 고칩니다 · Claude 1회(1~2분) · <b>나아졌을 때만</b> 새 결과로 바꿉니다</p>
                   )}
-                  {gate === 'blocked' && (
+                  {!noPsd && gate === 'blocked' && (
                     <CheckField className="gstep__ack" checked={copyAck} onChange={setCopyAck}>
                       오류를 확인했고, 이대로 올려도 됩니다 (오탐이거나 감수할 문제)
                     </CheckField>
                   )}
                 </div>
               </li>
-              <li className={`gstep ${gate === 'blocked' && !copyAck ? 'gstep--locked' : ''}`}>
+              <li className={`gstep ${locked ? 'gstep--locked' : ''}`}>
                 <span className="gstep__no" aria-hidden="true">2</span>
                 <div className="gstep__body">
-                  <p className="gstep__title"><span>이미지 올리고 HTML 복사{gate === 'blocked' && !copyAck && <small> · 1단계를 마치면 눌립니다</small>}</span></p>
+                  <p className="gstep__title"><span>{noPsd ? 'HTML 복사' : '이미지 올리고 HTML 복사'}{locked && <small> · 1단계를 마치면 눌립니다</small>}</span></p>
             <div className="getit__main">
               <div className="getit__btns">
               <button
-                className={`btn ${(autoUpload || imgReady) && (gate === 'ready' || (gate === 'blocked' && copyAck)) ? 'btn--primary' : ''} getit__copy`}
-                disabled={!result.parsed.html || upBusy || (!autoUpload && !imgReady) || dirty || (gate === 'blocked' && !copyAck)}
+                className={`btn ${(noPsd || autoUpload || imgReady) && gate !== 'busy' && !locked ? 'btn--primary' : ''} getit__copy`}
+                disabled={!result.parsed.html || upBusy || (!noPsd && !autoUpload && !imgReady) || (!!noPsd && gate === 'busy') || dirty || locked}
                 onClick={() => copyHtml()}
               >
                 {upBusy ? (
@@ -516,7 +530,7 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
               <p className="getit__paste">
                 <span className="getit__where">
                   <b>{openmarket ? '오픈마켓 상세 편집기의 HTML 입력' : result.meta.target === 'board' ? '고도몰 게시글 내용 (HTML 모드)' : '고도몰 상품 상세설명 (HTML 모드)'}</b>
-                  {autoUpload ? '에 붙여넣으면 끝입니다.' : '에 붙여넣습니다 — 그 전에 아래 3단계로 이미지를 먼저 올려 주세요.'}
+                  {noPsd || autoUpload ? '에 붙여넣으면 끝입니다.' : '에 붙여넣습니다 — 그 전에 아래 3단계로 이미지를 먼저 올려 주세요.'}
                 </span>
                 {dirty ? (
                   <span className="getit__note getit__unsaved" role="alert">
@@ -535,7 +549,7 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
                     </span>
                   )
                 )}
-                {!autoUpload && !imgReady && <span className="getit__note">아래 3단계를 마치고 「올렸습니다」를 체크하면 「HTML 복사」가 눌립니다.</span>}
+                {!noPsd && !autoUpload && !imgReady && <span className="getit__note">아래 3단계를 마치고 「올렸습니다」를 체크하면 「HTML 복사」가 눌립니다.</span>}
                 {autoUpload && upload!.phase !== 'done' && <span className="getit__note">이미지 {result.images.length}장은 복사할 때 이미지 서버에 자동으로 올라갑니다.</span>}
                 {autoUpload && upload!.phase === 'done' && (
                   <span className="getit__note">
@@ -612,7 +626,7 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
               <p className="msg getit__removed">{upload.message} 다시 쓰려면 「이미지 올리고 HTML 복사」를 누르세요.</p>
             )}
             {upload?.phase === 'error' && <UploadStatus upload={upload} />}
-            {!autoUpload && (
+            {!autoUpload && loaded && (
               <ManualSteps
                 count={result.images.length}
                 url={`${result.baseUrl}/`}
@@ -635,7 +649,7 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
             {/* 그 밖의 일(보관·직접 올리기)은 주 버튼과 선으로 나눠 아래에 모은다 */}
             {(autoUpload || zipError) && (
               <div className="getit__extra">
-                {canSaveToFolder() && autoUpload && <SharedSave result={result} loaded={loaded} />}
+                {canSaveToFolder() && autoUpload && loaded && <SharedSave result={result} loaded={loaded} />}
                 {autoUpload && (
                   <Fold className="fold getit__more" summary="직접 올리기 · zip 내려받기">
                     {manualTools}
@@ -659,12 +673,15 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
                 ['images', `이미지 ${result.images.length}`],
                 ['report', '로그'],
               ] as [Tab, string][]
-            ).map(([k, label]) => (
+            )
+              // PSD 없이 연 작업은 잘라 둔 이미지가 없다 (이미지는 서버에 있음)
+              .filter(([k]) => !(noPsd && k === 'images'))
+              .map(([k, label]) => (
               <Tabs.Trigger key={k} value={k} className="tabs__tab">{label}</Tabs.Trigger>
             ))}
           </Tabs.List>
 
-          <Tabs.Content value="preview"><Preview result={result} loaded={loaded} /></Tabs.Content>
+          <Tabs.Content value="preview">{loaded ? <Preview result={result} loaded={loaded} /> : <PlainPreview html={result.previewHtml} />}</Tabs.Content>
           <Tabs.Content value="edit">
             <div className="fixit">
               <p className="hint fixit__note">
@@ -737,6 +754,8 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
           </Tabs.Content>
           </Tabs.Root>
 
+          {/* 수정 요청은 PSD 가 있어야 한다 — PSD 없이 연 작업은 머리 줄의 「PSD 열기/선택」로 */}
+          {!noPsd && <>
           <h3 className="revise__title">고칠 곳이 있으면</h3>
           <div className="revise">
             {autoCount > 0 && (
@@ -765,6 +784,7 @@ export default function ResultPanel({ run, result, loaded, revisionCount, onRevi
               수정 요청
             </button>
           </div>
+          </>}
         </>
       )}
     </section>
@@ -901,6 +921,17 @@ function Preview({ result, loaded }: { result: Result; loaded: Loaded }) {
           </figure>
         )}
       </div>
+    </div>
+  );
+}
+
+/** PSD 없이 연 작업의 미리보기 — 저장된 HTML 만 (이미지는 이미지 서버 주소) */
+function PlainPreview({ html }: { html: string }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const height = useFrameHeight(frame, 800, [html]);
+  return (
+    <div className="preview__plain">
+      <iframe ref={frame} title="저장된 HTML 미리보기" sandbox="allow-same-origin" scrolling="no" srcDoc={html} style={{ height }} />
     </div>
   );
 }

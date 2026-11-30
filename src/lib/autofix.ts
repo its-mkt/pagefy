@@ -59,4 +59,11 @@ export function improved(a: FixScore, b: FixScore) {
   return a.warn < b.warn || a.lost < b.lost;
 }
 
+/** a 가 b 보다 하나도 나빠지지 않았나 (오류·확인·못 찾은 글자·이미지에 남긴 글자 모두 늘지 않음) — 재검증 자동 수정의 반영 기준 */
+export const notWorse = (a: FixScore, b: FixScore) => a.err <= b.err && a.warn <= b.warn && a.lost <= b.lost && a.kept <= b.kept;
+
+/** 구조 계획에서 Claude 가 정하는 부분만 (섹션·사진 띠·이미지에 남길 글자·제목 단계) — 둘이 같으면 고친 게 없다. 이미지 목록은 코드가 만들어 빼고 비교 */
+export const planShape = (p: { sections?: unknown; photos?: unknown; keepInImage?: unknown; headings?: Record<string, number> }) =>
+  JSON.stringify([p.sections ?? [], p.photos ?? [], p.keepInImage ?? [], Object.entries(p.headings ?? {}).sort(([x], [y]) => x.localeCompare(y))]);
+
 export const fmtScore = (s: FixScore) => `오류 ${s.err} · 확인 ${s.warn}${s.lost ? ` · 못 찾은 글자 ${s.lost}` : ''}${s.kept ? ` · 이미지에 남긴 글자 ${s.kept}` : ''}`;

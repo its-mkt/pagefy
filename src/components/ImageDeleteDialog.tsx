@@ -29,7 +29,7 @@ type Step =
 const nameOf = (j: Job) => `${j.settings?.productName || j.fileName}${j.settings?.rev ? ` (${j.settings.rev})` : ''}`;
 /** 지우기 전에 직접 입력해야 하는 확인 문구 */
 const CONFIRM_WORD = '제거합니다';
-const keyOf = (t: UploadTarget) => `${t.channel}/${t.market ?? ''}/${t.board ?? ''}/${t.year ?? ''}/${t.slug}`;
+const keyOf = (t: UploadTarget) => `${t.channel}/${t.market ?? ''}/${t.board ?? ''}/${t.year ?? ''}/${t.test ? '_test/' : ''}${t.slug}`;
 const uniq = <T,>(a: T[]) => [...new Set(a)];
 
 /**

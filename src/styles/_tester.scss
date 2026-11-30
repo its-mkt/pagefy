@@ -5,7 +5,9 @@
   font-size: 0.8125rem;
   color: var(--ink2);
 
-  &__head .panel__title { margin-bottom: $sp-4; }
+  // 제목 왼쪽 · 닫기 ✕(모달로 열었을 때만) 오른쪽
+  &__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: $sp-2 $sp-3; margin-bottom: $sp-4; }
+  &__head .panel__title { margin: 0; }
 
   // 플랫폼 칩 — 고도몰 · 오픈마켓 두 묶음
   // 변환 내역 불러오기 · 플랫폼 고르기를 한 줄로 (2026-11-25 의견 — 「무엇을 → 어느 에디터로」 왼쪽에서 오른쪽). 좁으면 두 줄로
@@ -238,7 +240,7 @@
 
 // 「변환 내역에서 불러오기」 고르기 상자 (TesterJobPicker.tsx) — 검색칸 + 스크롤 목록 + 「더 보기」. 떠 있는 상자 모양은 선택 목록과 같게
 .jpick {
-  z-index: 50;
+  z-index: 70;
   display: grid;
   gap: $sp-2;
   width: min(26rem, calc(100vw - 2rem));

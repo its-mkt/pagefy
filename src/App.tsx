@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from './components/Button';
 import type { Session } from '@supabase/supabase-js';
-import { GODO_TARGET_LABEL, boardIdOk, boardLabel, pickBoard, type GenerateMeta, type HealthInfo, type PlanBundle, type PsdSummary, type SectionRequest, type UsageInfo, imageBaseUrl } from '../shared/types';
+import { GODO_TARGET_LABEL, TEST_FOLDER, boardIdOk, boardLabel, pickBoard, type GenerateMeta, type HealthInfo, type PlanBundle, type PsdSummary, type SectionRequest, type UsageInfo, imageBaseUrl } from '../shared/types';
 import { AUTH, CLOUD, collect, fetchHealth, isNoResponse, uploadCheck, uploadFiles, uploadTargetFor, uploadRemove, uploadVerify, type UploadedItem, type UploadTarget } from './lib/api';
 import { canUse, fetchRole, supabase, type Role } from './lib/supabase';
 import { bitmapToUrl, cutImages, localizeHtml, type CutImage } from './lib/images';
 import { checkOutput, copySection, parsePlanOutput, parseSectionOutput, type Check, type ParsedOutput } from './lib/output';
-import { fixRequest, fixScore, fmtScore, improved } from './lib/autofix';
+import { fixRequest, fixScore, fmtScore, improved, notWorse, planShape } from './lib/autofix';
+import { codeReviewScore } from './components/ReviewPanel';
 import { assembleHtml, assembleReport, type SectionOut } from './lib/assemble';
 import { generateMarkup, keepMap } from './lib/codegen';
 import { measureTexts } from './lib/lsAdjust';
@@ -16,7 +17,7 @@ import { SLUG_BLOCK, fmtBytes, kstDate, productNameFromFile, readLocal, todayRev
 import { busyJobIds, deleteJob, editBase, filterOn, fileKeyOf, findJobsWithHtml, savedEditFor, fullJob, jobById, jobBySlug, listInfo, listTrash, markInterruptedLocal, trashCount, trashJob, untrashJob, getFile, listJobsPage, markInterrupted, prune, putJob, requestPersist, forkJob, jobsForProduct, replacePsdJob, sameFile, sameGroup, sameMeta, samePlatform, saveFile, saveJobNote, sameNote, setUploaded, settingsToSave, platformMoved, platformLabel, savesToAccount, touchRunning, type Job, type JobFilter, type JobNote, type Platform, type PrevPlan } from './lib/jobs';
 import Header, { type View } from './components/Header';
 import HelpPanel from './components/HelpPanel';
-import TesterPanel, { type TesterSource } from './components/TesterPanel';
+import TesterPanel, { TesterDialog, type TesterSource } from './components/TesterPanel';
 import { editorFor } from './lib/editorSim';
 import AdminPanel from './components/AdminPanel';
 import { BUDGET_WARN_RATIO } from '../shared/ops';
@@ -24,7 +25,6 @@ import { CHANNEL_LABEL } from '../shared/types';
 import { MARKETS } from '../shared/markets';
 import ReplacePsdDialog from './components/ReplacePsdDialog';
 import JobsPanel from './components/JobsPanel';
-import SavedView from './components/SavedView';
 import LoginPanel from './components/LoginPanel';
 import UploadPanel from './components/UploadPanel';
 import DropGuard from './components/DropGuard';
@@ -175,6 +175,31 @@ const DEFAULT_PUBLIC_ROOT = 'https://itketweb.hgodo.com/data/detail';
 const CONCURRENCY = 4;
 
 const emptyRun = (): RunState => ({ phase: 'idle', status: [], thinking: '', planChars: 0, sections: [] });
+/** PSD 없이 연 저장 작업용 진행 상태 (만드는 중이 아님) — 매번 새로 만들지 않게 하나만 */
+const IDLE_RUN = emptyRun();
+
+/**
+ * PSD 없이 연 저장 작업 → 결과 화면(ResultPanel)에 넘길 결과 (2026-11-30 — 따로 있던 「저장된 결과」 화면을 합침).
+ * 잘라 둔 이미지·점검·위치 대조는 PSD 가 있어야 하므로 비워 두고, 저장된 완성 HTML(이미지 서버 주소)을 그대로 쓴다
+ */
+function noPsdResult(j: Job): Result | null {
+  if (!j.html) return null;
+  const s = j.settings;
+  const meta: GenerateMeta = j.meta ?? { productName: s.productName, channel: s.channel, slug: s.slug, rev: s.rev, publicRoot: s.publicRoot, date: '' };
+  const bundle: PlanBundle = j.plan?.bundle ?? { plan: { prefix: '', sections: [], images: [] }, style: '', notes: '' };
+  return {
+    meta,
+    baseUrl: (j.baseUrl || imageBaseUrl(meta)).replace(/\/+$/, ''),
+    bundle,
+    planReport: j.plan?.report ?? '',
+    planRaw: j.plan?.raw ?? '',
+    sections: Object.values(j.sections ?? {}),
+    parsed: { plan: bundle.plan, html: j.html, report: j.plan?.report ?? '' },
+    images: [],
+    previewHtml: j.html,
+    checks: [],
+  };
+}
 
 function addUsage(a: UsageInfo | undefined, b: UsageInfo | undefined): UsageInfo | undefined {
   if (!b) return a;
@@ -255,6 +280,8 @@ export default function App() {
   const [result, setResult] = useState<Result | null>(null);
   /** PSD 원본 없이 보는 저장된 결과 */
   const [viewJob, setViewJob] = useState<Job | null>(null);
+  // 결과가 같으면 같은 객체 — 메모·등록 주소만 바뀌어도 결과 화면의 확인 상태가 풀리지 않게 (HTML·계획·설정이 바뀔 때만 새로)
+  const viewResult = useMemo(() => (viewJob ? noPsdResult(viewJob) : null), [viewJob?.id, viewJob?.html, viewJob?.plan, viewJob?.meta, viewJob?.baseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
   /** 메뉴 화면. 만들기 화면은 숨기기만 하고 그대로 둔다 (도움말을 보고 와도 작업·결과가 그대로) */
   const [view, setViewState] = useState<View>(viewOfHash);
   /** 목록 읽기(refreshJobs)가 지금 화면을 알도록 — 거르기는 변환 내역 화면에서만 건다 */
@@ -474,7 +501,8 @@ export default function App() {
       for (const j of todo) {
         if (stop) return;
         const s = j.settings;
-        const target: UploadTarget = uploadTargetFor(s);
+        // 결과를 만든 때의 테스트 여부(meta.test)로 — 테스트 결과는 …/_test/ 폴더에 올라가 있다
+        const target: UploadTarget = uploadTargetFor({ ...s, test: j.meta?.test });
         try {
           const remote = await uploadCheck(target);
           if (remote.exists && remote.files.length) {
@@ -706,8 +734,8 @@ export default function App() {
     }
     const settings: Settings = { ...src.settings, channel: to.channel, market: to.channel === 'openmarket' ? normMarket(to.market) : normMarket(src.settings.market) };
     // 같은 묶음이면 계획을 옮기고 설정만 새 판매처로 → 열자마자 비용 없이 그 판매처 마크업이 계산된다
-    // 올릴 곳(게시판)은 고도몰끼리만 따라간다 — 오픈마켓에는 게시판이 없다
-    const planMeta: GenerateMeta | undefined = src.meta && { ...src.meta, channel: to.channel, market: to.channel === 'openmarket' ? settings.market : undefined, target: to.channel === 'openmarket' ? undefined : src.meta.target, board: to.channel === 'openmarket' ? undefined : src.meta.board };
+    // 올릴 곳(게시판)은 고도몰끼리만 따라간다 — 오픈마켓에는 게시판이 없다. 게시판 폴더는 새 쇼핑몰 목록 기준으로 정리 (화면 meta 와 같게, pickBoard)
+    const planMeta: GenerateMeta | undefined = src.meta && { ...src.meta, channel: to.channel, market: to.channel === 'openmarket' ? settings.market : undefined, target: to.channel === 'openmarket' ? undefined : src.meta.target, board: to.channel === 'openmarket' || src.meta.target !== 'board' ? undefined : pickBoard(to.channel, src.meta.board) };
     const nj = forkJob(src, settings, { keepPlan: true, planMeta, creator: me });
     await putJob(nj).catch((e) => console.warn('[jobs]', e));
     refreshJobs(true);
@@ -744,7 +772,7 @@ export default function App() {
       return;
     }
     setViewJob(job);
-    requestAnimationFrame(() => document.querySelector(".saved")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    requestAnimationFrame(() => document.getElementById("pf-result")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
   // PSD 없이 연 저장 결과의 「수정」 저장 — 작업(edited)에 남기고 화면도 바로 맞춘다 (복사 구간 기준 editBase, 결과 화면 saveEdit 과 같은 규칙)
@@ -1055,8 +1083,9 @@ export default function App() {
   }
 
   const meta: GenerateMeta = useMemo(
-    () => ({ productName: settings.productName.trim(), channel: settings.channel, ...(settings.channel === 'openmarket' ? { market: settings.market } : settings.target === 'board' ? { target: 'board' as const, board: pickBoard(settings.channel, settings.board) } : {}), slug: settings.slug, rev: settings.rev, publicRoot: settings.publicRoot.trim(), date: kstDate() }),
-    [settings],
+    () => ({ productName: settings.productName.trim(), channel: settings.channel, ...(settings.channel === 'openmarket' ? { market: settings.market } : settings.target === 'board' ? { target: 'board' as const, board: pickBoard(settings.channel, settings.board) } : {}), slug: settings.slug, rev: settings.rev, publicRoot: settings.publicRoot.trim(), date: kstDate(), ...(note.test ? { test: true as const } : {}) }),
+    // 테스트용 작업이면 이미지 폴더가 …/_test/<슬러그> (imageFolder) — 작업 기록의 체크를 바꾸면 결과와 달라져 「설정이 결과와 다릅니다」로 다시 계산을 권한다
+    [settings, note.test],
   );
   const baseUrl = imageBaseUrl(meta);
 
@@ -1384,6 +1413,25 @@ export default function App() {
     await revisePlan(req, true);
   }
 
+  /** 재검증에서 Claude 가 이미 시도한 수정 요청 (검토 열쇠) — 같은 검토로 두 번 고치지 않는다 */
+  const reviewFixTried = useRef(new Set<string>());
+  /** 재검증 자동 수정으로 나온 결과의 계획 원문 — 그 결과의 재검증에서는 다시 고치지 않는다 (한 번만: 비용·무한 반복 방지) */
+  const reviewFixedPlan = useRef<string | null>(null);
+
+  /**
+   * 재검증 자동 수정 (2026-11-30 사용자: 검토만 말고 고칠 수 있는 건 같이 고쳐 달라).
+   * Claude 정밀 검토가 낸 구조 계획 수정 요청을 그대로 계획 수정(Claude 1회)으로 보내고, 점검이 나빠지지 않았을 때만 바꾼다.
+   */
+  async function runReviewFix(text: string, key: string) {
+    if (!result || !loaded || result.bundle.plan.engine !== 'code' || run.phase === 'running') return;
+    if (reviewFixTried.current.has(key) || result.planRaw === reviewFixedPlan.current) return;
+    reviewFixTried.current.add(key);
+    if (jobRef.current && (await busyJobIds()).has(jobRef.current.id)) return;
+    setAutoFix(null);
+    pushStatus('재검증에서 찾은 문제 중 구조 계획으로 고칠 수 있는 것을 자동으로 고칩니다');
+    await revisePlan(`마크업 재검증(Claude 정밀 검토)에서 찾은 문제입니다. 구조 계획을 고쳐 없애 주세요:\n${text}`, 'review');
+  }
+
   /** 고를 섹션만 다시 만든다 (feedback: 섹션 id → 고칠 내용) */
   async function revise(feedback: Record<string, string>) {
     if (!result || !loaded) return;
@@ -1443,8 +1491,9 @@ export default function App() {
    * request: 섹션 id → 고칠 내용, 또는 그대로 보낼 글 하나.
    * autoFix: 「문제 자동 수정」 — 새 결과는 점검이 나아졌을 때만 화면·작업에 반영하고, 아니면 이전 결과·이미지·계획을 그대로 둔다.
    *   이전 이미지 미리보기 주소(blob URL)는 결정이 날 때까지 놓지 않도록 cutRef 에서 떼어 둔다.
+   *   'review' = 재검증 자동 수정 (나빠지지 않았으면 반영 — runReviewFix)
    */
-  async function revisePlan(request: Record<string, string> | string, autoFix = false) {
+  async function revisePlan(request: Record<string, string> | string, autoFix: boolean | 'review' = false) {
     if (!result || !loaded || !workerRef.current) return;
     const before = result;
     const prevCut = autoFix ? cutRef.current : null;
@@ -1492,19 +1541,29 @@ export default function App() {
         const kept = (r: Result) => keepMap(L0.summary, r.bundle.plan, r.meta.channel === 'openmarket').size;
         const a = fixScore(next.checks, next.layout, kept(next));
         const b = fixScore(before.checks, before.layout, kept(before));
-        if (!improved(a, b)) {
+        // 재검증 자동 수정은 Claude 가 판단한 문제(제목 의미·이미지 사유 등)라 점검 숫자로는 안 줄 수 있다 →
+        // 자동 점검·코드 재검증 3단계가 하나도 나빠지지 않았으면 받아들인다 (고친 뒤 재검증이 다시 돌아 확인한다)
+        const rb = autoFix === 'review' ? codeReviewScore(before, L0) : null;
+        const ra = autoFix === 'review' ? codeReviewScore(next, L0) : null;
+        // 구조 계획이 실제로 바뀌지 않았으면(Claude 가 그대로 돌려줌) 고친 게 없으므로 반영하지 않는다 —
+        // 숫자가 같아 「나빠지지 않음」으로 통과해 「고쳤습니다」·수정 횟수만 올라가던 문제 (2026-11-30 MOCK 화면 확인)
+        const same = autoFix === 'review' && planShape(next.bundle.plan) === planShape(before.bundle.plan);
+        const ok = same ? false : rb && ra ? notWorse(a, b) && ra.err <= rb.err && ra.warn <= rb.warn : improved(a, b);
+        const fmt = (s: typeof a, r: typeof ra) => `${fmtScore(s)}${r ? ` · 재검증 오류 ${r.err} · 확인 ${r.warn}` : ''}`;
+        if (!ok) {
           // 나아지지 않음 → 반영하지 않았으므로 이전 이미지만 되돌린다 (이번에 자른 이미지 주소는 setCut 이 놓는다)
           setCut(prevCut);
-          setAutoFix({ ok: false, text: `나아지지 않아 이전 결과를 그대로 뒀습니다 (${fmtScore(b)} → 고친 결과 ${fmtScore(a)}). 남은 문제는 미리보기에서 확인하거나 「수정 요청」에 직접 적어 주세요.` });
-          pushStatus(`자동 수정: 나아지지 않아 이전 결과 유지 (${fmtScore(b)} → ${fmtScore(a)})`);
+          setAutoFix({ ok: false, text: `${same ? '재검증 수정 요청을 보냈지만 구조 계획이 바뀌지 않아' : autoFix === 'review' ? '재검증 자동 수정이 점검을 나쁘게 해서' : '나아지지 않아'} 이전 결과를 그대로 뒀습니다 (${fmt(b, rb)} → 고친 결과 ${fmt(a, ra)}). 남은 문제는 미리보기에서 확인하거나 「수정 요청」에 직접 적어 주세요.` });
+          pushStatus(`자동 수정: 이전 결과 유지 (${fmt(b, rb)} → ${fmt(a, ra)})`);
           setRun((r) => ({ ...r, phase: 'done', endedAt: Date.now() }));
           updateJob({ state: 'done' });
           return;
         }
         if (prevCut) for (const im of prevCut.images) URL.revokeObjectURL(im.url);
+        if (autoFix === 'review') reviewFixedPlan.current = out.text;
         showResult(next);
-        setAutoFix({ ok: true, text: `자동 수정으로 나아졌습니다: ${fmtScore(b)} → ${fmtScore(a)}` });
-        pushStatus(`자동 수정: ${fmtScore(b)} → ${fmtScore(a)}`);
+        setAutoFix({ ok: true, text: autoFix === 'review' ? `재검증에서 찾은 문제를 구조 계획으로 고쳤습니다: ${fmt(b, rb)} → ${fmt(a, ra)} (고친 결과를 다시 검토합니다)` : `자동 수정으로 나아졌습니다: ${fmtScore(b)} → ${fmtScore(a)}` });
+        pushStatus(`자동 수정: ${fmt(b, rb)} → ${fmt(a, ra)}`);
       }
       // 새 계획은 마크업까지 성공한 뒤에 저장한다 (실패하면 이전 계획·결과를 그대로 둔다)
       updateJob((j) => ({ plan: { bundle, report, raw: out.text }, prevPlan: prevOf(j) }));
@@ -1735,6 +1794,7 @@ export default function App() {
         (result.meta.target ?? '') !== (meta.target ?? '') || (result.meta.board ?? '') !== (meta.board ?? '')
           ? `올릴 곳 ${GODO_TARGET_LABEL[result.meta.target ?? 'detail']}${result.meta.target === 'board' ? ` · ${boardLabel(result.meta.channel, result.meta.board)}` : ''} → ${GODO_TARGET_LABEL[meta.target ?? 'detail']}${meta.target === 'board' ? ` · ${boardLabel(meta.channel, meta.board)}` : ''}`
           : '',
+        !!result.meta.test !== !!meta.test ? (meta.test ? `테스트용 작업으로 바뀜 — 이미지 폴더가 …/${TEST_FOLDER}/ 로` : `테스트용 작업 해제 — 이미지 폴더가 …/${TEST_FOLDER}/ 밖 실제 폴더로`) : '',
       ].filter(Boolean)
     : [];
   // 만들기 버튼이 왜 안 눌리는지 담당자에게 알려 준다 — 계속 막는 이유(blockers)와 몇 초면 풀리는 상태(waiting)를 나눈다
@@ -1796,12 +1856,10 @@ export default function App() {
     const full = await fullJob(j);
     return full.html && full.meta ? testerSourceOf(full.html, full.meta, []) : null;
   };
-  // 「에디터 미리보기」로 넘어갈 때 에디터 테스트가 이것으로 시작한다 (지금 결과 또는 PSD 없이 연 저장된 결과). 에디터 테스트가 받으면 비운다 → 메뉴로 다시 들어오면 임시 저장본
-  const [testerStart, setTesterStart] = useState<TesterSource | null>(null);
-  const openTester = (src: TesterSource) => {
-    setTesterStart(src);
-    setView('tester');
-  };
+  // 「에디터 미리보기」 — 페이지를 옮기지 않고 큰 모달로 연다 (2026-11-30 사용자). 닫으면 보던 결과 화면·스크롤 그대로.
+  // 메뉴 「쇼핑몰 미리보기」(#tester) 페이지는 직접 붙여넣기·변환 이력 불러오기용으로 따로 남는다
+  const [testerModal, setTesterModal] = useState<TesterSource | null>(null);
+  const openTester = (src: TesterSource) => setTesterModal(src);
 
   // 변환 내역 — 머리말 메뉴 「변환 내역」(#jobs) 전용 화면 + 만들기 첫 화면의 「최근 작업」(최근 5건, 2026-11-24)
   const jobsProps = { jobs, filter: jobFilter, onFilter: setJobFilter, currentId: jobId, busy: !!loading || running, account: savesToAccount(), more: moreJobs, loading: jobsLoading, onMore: showMoreJobs, page: jobPage, total: jobsTotal, pageSize: JOB_PAGE, onPage: goJobPage, onRefresh: () => refreshJobs(true), onRemove: removeJob, trash, trashN, trashLoading, onTrashOpen: openTrash, onTrashClose: () => setTrash(null), onRestore: restoreFromTrash, onPurge: purgeFromTrash, imageServer: !!health?.upload, onEditInfo: editJobNote };
@@ -1811,21 +1869,32 @@ export default function App() {
     replacePsd(j, f);
   };
   // 저장된 결과 보기 (PSD 없이) — 변환 내역에서 고르면 변환 내역 화면 안에서, 만들기 화면의 최근 작업에서 고르면 만들기 화면에서 연다
-  const savedView = viewJob && (
-    <SavedView
-      job={viewJob}
-      onClose={() => setViewJob(null)}
-      imageServer={!!health?.upload}
-      godo={!!health?.godo && viewJob.meta?.channel === 'itket'}
-      onOpenTester={viewJob.html && viewJob.meta ? () => openTester(testerSourceOf(viewJob.html!, viewJob.meta!, [])) : undefined}
-      // PSD 를 골라 이어서 작업 — 같은 작업 페이지에서 PSD 로 연다
-      onPickPsd={(f) => {
-        setView('job');
-        openJob(viewJob, f);
+  // 결과 화면과 같은 ResultPanel 에 PSD 없이 (loaded=null) — 저장된 HTML 로 할 수 있는 일(미리보기·복사·수정·이미지 서버 확인·등록 확인)만 보인다
+  const savedView = viewJob && viewResult && (
+    <ResultPanel
+      run={IDLE_RUN}
+      result={viewResult}
+      loaded={null}
+      noPsd={{
+        job: viewJob,
+        imageServer: !!health?.upload,
+        onClose: () => setViewJob(null),
+        // PSD 를 골라 이어서 작업 — 같은 작업 페이지에서 PSD 로 연다
+        onPickPsd: (f) => {
+          setView('job');
+          openJob(viewJob, f);
+        },
       }}
+      revisionCount={viewJob.revisionCount}
+      onRevise={() => {}}
+      onCancel={() => {}}
+      godo={!!health?.godo && viewResult.meta.channel === 'itket'}
+      onOpenTester={viewJob.meta ? () => openTester(testerSourceOf(viewJob.html!, viewJob.meta!, [])) : undefined}
+      savedEdit={savedEditFor(viewJob, copySection(viewResult.parsed.html))}
       onSaveEdit={saveViewEdit}
       // 고도몰 등록 확인이 맞으면 등록 페이지 주소를 작업 기록에 남긴다 (변환 내역 「등록됨」)
-      onSaveLink={(url) => {
+      regLink={viewJob.note?.link}
+      onRegLink={(url) => {
         const j = viewJob;
         const n = { ...(j.note ?? {}), link: url };
         setViewJob((v) => (v?.id === j.id ? { ...v, note: n } : v));
@@ -1902,6 +1971,8 @@ export default function App() {
         }}
         onNew={(f) => openPsd(f)}
       />
+      {/* 「에디터 미리보기」 — 결과 화면 위에 큰 모달로 */}
+      <TesterDialog src={allowed ? testerModal : null} onClose={() => setTesterModal(null)} current={resultTester} findJobs={findJobsWithHtml} onPick={pickForTester} />
       <main className="app__main">
         {showLogin ? (
           <LoginPanel session={session} role={role} />
@@ -1923,7 +1994,7 @@ export default function App() {
               </p>
             )}
             {view === 'jobs' && allowed && jobsPage}
-            {view === 'tester' && allowed && <TesterPanel current={resultTester} start={testerStart} onStarted={() => setTesterStart(null)} findJobs={findJobsWithHtml} onPick={pickForTester} />}
+            {view === 'tester' && allowed && <TesterPanel current={resultTester} findJobs={findJobsWithHtml} onPick={pickForTester} />}
             {view === 'help' && <HelpPanel />}
             {view === 'admin' && role === 'admin' && <AdminPanel onChanged={() => fetchHealth().then(setHealth, () => {})} />}
             {view === 'admin' && role !== 'admin' && <p className="msg msg--error">관리자 화면은 관리자만 볼 수 있습니다.</p>}
@@ -1977,7 +2048,10 @@ export default function App() {
                   <Button
                     type="button"
                     size="sm"
-                    onClick={() => setSettings((s) => ({ ...s, productName: result.meta.productName, channel: result.meta.channel, ...(result.meta.market ? { market: result.meta.market } : {}), slug: result.meta.slug, rev: result.meta.rev, publicRoot: result.meta.publicRoot, target: result.meta.target, board: result.meta.board }))}
+                    onClick={() => {
+                      setSettings((s) => ({ ...s, productName: result.meta.productName, channel: result.meta.channel, ...(result.meta.market ? { market: result.meta.market } : {}), slug: result.meta.slug, rev: result.meta.rev, publicRoot: result.meta.publicRoot, target: result.meta.target, board: result.meta.board }));
+                      setNote((n) => ({ ...n, test: !!result.meta.test }));
+                    }}
                   >
                     설정을 결과대로 되돌리기
                   </Button>
@@ -1998,6 +2072,8 @@ export default function App() {
                 revisionCount={revisionCount}
                 onRevise={revise}
                 onAutoFix={runAutoFix}
+                onReviewFix={runReviewFix}
+                onReviewDone={(review) => updateJob({ review })}
                 autoFix={autoFix}
                 onCancel={() => abortRef.current?.abort()}
                 onResume={resume && canGenerate ? () => generate() : undefined}
