@@ -1,6 +1,6 @@
 // 글자 뺀 배경 = 원본 합성 + 텍스트 자리만 브라우저 합성 — 덮을 자리·테두리 색 차이 계산 (yarn test)
 import { describe, expect, it } from 'vitest';
-import { fxSpread, patchRect, patchRects, ringArea, ringDiff, type Rect } from '../src/lib/psd/hybrid';
+import { alphaMask, dilate, fxSpread, glyphPad, maskRingDiff, patchRect, patchRects, ringArea, ringDiff, type Rect } from '../src/lib/psd/hybrid';
 import type { TextInfo } from '../shared/types';
 
 const t = (b: [number, number, number, number], extra: Partial<TextInfo> = {}) => ({ id: 1, text: '가나', b, size: 20, ...extra }) as unknown as TextInfo;
@@ -37,4 +37,36 @@ describe('테두리 색 차이', () => {
     expect(ringDiff(fill(() => 100), fill((_, y) => (y < 3 ? 0 : 100)), area, r, [r, other])).toBe(0);
   });
   it('읽을 영역은 문서 안으로', () => expect(ringArea([1, 1, 99, 50], 100, 60)).toEqual([0, 0, 100, 53]));
+});
+
+// 글자 모양만 덮기 (2026-11-30) — 사각형 전체를 덮으면 같은 상자 안 아이콘까지 브라우저 근사 색이 됐다 (게시판 HUAWEI 문의처)
+describe('글자 모양 마스크', () => {
+  it('알파가 기준을 넘는 픽셀만 1', () => {
+    const rgba = new Uint8ClampedArray([0, 0, 0, 0, 0, 0, 0, 200, 0, 0, 0, 10]);
+    expect([...alphaMask(rgba, 3, 1)]).toEqual([0, 1, 0]);
+  });
+  it('넓히기는 가로·세로 r 만큼 네모로', () => {
+    const w = 7;
+    const m = new Uint8Array(w * w);
+    m[3 * w + 3] = 1;
+    const d = dilate(m, w, w, 2);
+    const on = [...d].reduce((n, v) => n + v, 0);
+    expect(on).toBe(25);
+    expect(d[1 * w + 1]).toBe(1);
+    expect(d[0 * w + 3]).toBe(0);
+  });
+  it('덮은 모양 바로 바깥만 색 차이를 잰다 (안쪽·멀리 떨어진 곳은 무시)', () => {
+    const w = 12;
+    const mask = new Uint8Array(w * w);
+    for (let y = 4; y < 8; y++) for (let x = 4; x < 8; x++) mask[y * w + x] = 1;
+    const a = new Uint8ClampedArray(w * w * 4).fill(100);
+    const b = new Uint8ClampedArray(w * w * 4).fill(100);
+    // 모양 안쪽만 다름 → 경계 차이 0
+    for (let y = 4; y < 8; y++) for (let x = 4; x < 8; x++) b.fill(0, (y * w + x) * 4, (y * w + x) * 4 + 3);
+    expect(maskRingDiff(a, b, mask, w, w)).toBe(0);
+    // 바깥 고리가 다름 → 차이 있음
+    const c = new Uint8ClampedArray(w * w * 4).fill(160);
+    expect(maskRingDiff(a, c, mask, w, w)).toBeGreaterThan(50);
+  });
+  it('넓히는 거리 = 사각형 여유와 같음', () => expect(glyphPad(t([0, 0, 10, 10], { size: 100 }))).toBe(12));
 });

@@ -38,7 +38,7 @@ export const GODO_BOARDS: Partial<Record<GodoChannel, { id: string; label: strin
 /** 처음 고를 게시판 — 가장 많이 쓸 프로모션 (목록에 없으면 첫째) */
 const BOARD_DEFAULT = 'event';
 /** 게시판 폴더 이름 규칙 (영문 소문자·숫자·하이픈, 40자까지) */
-export const BOARD_ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const BOARD_ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const boardIdOk = (id?: string) => !!id && id.length <= 40 && BOARD_ID_RE.test(id);
 /** 쇼핑몰의 기본 게시판 — 목록이 있으면 프로모션(없으면 첫째), 목록이 없으면 빈 값(직접 입력) */
 export const defaultBoard = (ch: Channel) => {
@@ -130,6 +130,8 @@ export interface TextInfo {
   spaceAfter?: number;
   /** 이미지로 구워야 할 이유 (뒤틀기·패스 위 글자 등) */
   bakeHint?: string;
+  /** 한 줄 전체에 포토샵 가짜 기울임 → CSS skewX(-10deg) (규칙 4-2, 2026-11-30) */
+  italic?: boolean;
   fx?: string[];
   /** 드롭섀도 → CSS text-shadow 값 (문서 px, 변형 배율 적용). color 는 rgba() */
   shadows?: { x: number; y: number; blur: number; color: string }[];
@@ -177,11 +179,19 @@ export interface Tile {
 /** 게시판 글 연도 폴더 — 작업 판(rev, YYYYMMDD)의 연도. 작업을 만든 해로 고정돼 다음 해에 고쳐 올려도 폴더가 그대로다 */
 export const boardYear = (rev?: string) => (/^\d{4}/.test(rev || '') ? rev!.slice(0, 4) : '');
 
-export function imageFolder(meta: { channel: Channel; slug: string; market?: string; target?: 'board'; board?: string; rev?: string; year?: string }) {
-  if (meta.channel === 'openmarket') return `openmarket/${normMarket(meta.market)}/${meta.slug}`;
+/**
+ * 테스트용 작업(작업 기록 「테스트용 작업」)은 슬러그(게시판은 연도) 바로 위에 `_test` 폴더를 둔다 (2026-11-30 사용자 결정) —
+ * 실제 상품 페이지가 쓰는 같은 이름 이미지를 덮어쓰지 않게. 슬러그는 영문 소문자·숫자·하이픈, 연도는 숫자라 `_test` 와 겹치지 않는다.
+ * 게시판 테스트는 연도 폴더 없이 `_test/<슬러그>` (임시라)
+ */
+export const TEST_FOLDER = '_test';
+
+export function imageFolder(meta: { channel: Channel; slug: string; market?: string; target?: 'board'; board?: string; rev?: string; year?: string; test?: boolean }) {
+  const t = meta.test ? `${TEST_FOLDER}/` : '';
+  if (meta.channel === 'openmarket') return `openmarket/${normMarket(meta.market)}/${t}${meta.slug}`;
   // 게시판 글: post 루트 아래 <채널>/<게시판>/<연도>/<슬러그> (2026-11-27 사용자 결정 — 같은 해 글끼리 파일 이름이 겹치지 않게 슬러그 폴더를 둔다)
-  if (meta.target === 'board') return `${meta.channel}/${meta.board || 'etc'}/${meta.year || boardYear(meta.rev) || 'etc'}/${meta.slug}`;
-  return `${meta.channel}/${meta.slug}`;
+  if (meta.target === 'board') return `${meta.channel}/${meta.board || 'etc'}/${t || `${meta.year || boardYear(meta.rev) || 'etc'}/`}${meta.slug}`;
+  return `${meta.channel}/${t}${meta.slug}`;
 }
 
 /**
@@ -194,7 +204,7 @@ export function rootFor(root: string, target?: 'board') {
 }
 
 /** 이미지 주소 폴더 — <공개 주소 루트(게시판은 …/post)>/<imageFolder> */
-export function imageBaseUrl(meta: { publicRoot: string; channel: Channel; slug: string; market?: string; target?: 'board'; board?: string; rev?: string }) {
+export function imageBaseUrl(meta: { publicRoot: string; channel: Channel; slug: string; market?: string; target?: 'board'; board?: string; rev?: string; test?: boolean }) {
   return `${rootFor(meta.publicRoot, meta.channel === 'openmarket' ? undefined : meta.target)}/${imageFolder(meta)}`;
 }
 
@@ -215,6 +225,8 @@ export interface GenerateMeta {
   target?: 'board';
   /** 게시판 폴더 이름 (target 'board' 일 때만 — GODO_BOARDS 의 id 또는 직접 넣은 영문). 이미지는 /data/post/<채널>/<게시판>/<rev 연도>/<슬러그>/ */
   board?: string;
+  /** 테스트용 작업으로 만든 결과 — 이미지 폴더가 …/_test/<슬러그> (imageFolder). 만들 때의 작업 기록 「테스트용 작업」을 따른다 */
+  test?: true;
 }
 
 export interface GenerateRequest {

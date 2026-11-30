@@ -20,7 +20,7 @@ const SERVICE_PREFACE = `너는 통이미지 디자인(상품 상세페이지·�
 - 이미지 업로드(6절 FTP)와 9절 검증(브라우저 대조·URL 200 확인)은 사람과 프로그램이 한다. 너는 하지 않고, 보고의 "미검증 항목"에 적는다.
 - 고도몰 폰트 고정(5절 9항)은 프로그램이 한다: 'dp-pretendard' @font-face(쓴 글자만 담은 조각)·버전 고정 Pretendard @import·font-synthesis·text-size-adjust·color-scheme·전화번호 링크 방지,
   font-family 'Pretendard' 앞에 'dp-pretendard' 붙이기. 마크업을 쓰는 경우에도 Pretendard @import·@font-face 와 그 고정 속성은 쓰지 않는다.
-- 고도몰 상세 영역은 최대 860px 이다(7-2). 최상위 max-width 는 min(PSD 폭, 860)px — PSD 가 더 넓으면 860px 안에서 전체가 비율대로 줄고, 좁으면 늘리지 않고 가운데.
+- 고도몰 상세 영역은 최대 860px 이다(7-2), 게시판 글 본문은 최대 980px(7-2-2, 창 폭에 따라 691~980px 로 변함). 최상위 max-width 는 min(PSD 폭, 최대 폭)px — PSD 가 더 넓으면 그 안에서 전체가 비율대로 줄고, 좁으면 늘리지 않고 가운데.
   크기 숫자는 PSD px 그대로 calc(N * var(--u)), --u = 100cqw / PSD 폭. 이것도 프로그램이 넣는다.
 - 고도몰 글자 선택 막기(7-6, 상세 영역 안 전부·예외 없음)는 프로그램이 CSS 를 넣는다. user-select·::selection·user-drag CSS 를 쓰지 않는다.
 - 모바일은 이미지처럼 비율 축소만 한다(7-5). @media·@container 재배치·글자 크기 변경, max(12px, …) 최소 글자 크기를 쓰지 않는다.
@@ -101,7 +101,7 @@ const PLAN_TASK = `<task>
 - keepInImage: HTML 글자로 바꾸지 않고 배경 픽셀에 그대로 남길 텍스트 레이어 id(<texts> 의 id)와 사유.
   bakeHint 가 있는 텍스트는 프로그램이 자동으로 더하므로 적지 않는다. 효과가 있다는 이유만으로 적지 않는다:
   드롭섀도·외부 광선(text-shadow)·색상 오버레이(color)·획(-webkit-text-stroke)·선형 그라데이션 오버레이(background-clip:text)는 프로그램이 값을 읽었으면 CSS 로 옮기고, 못 옮기면 자동으로 이미지에 남긴다.
-  이미지·그라데이션 레이어가 클리핑 마스크로 얹힌 글자(제품명 제목 등)는 적지 않는다: 고도몰은 프로그램이 실제 글자로 두고 PSD 색을 background-clip:text 로 칠하고(4절 표, 사용자 지시 2026-11-23),
+  이미지·그라데이션 레이어가 클리핑 마스크로 얹힌 글자(제품명 제목 등)는 적지 않는다: 고도몰은 프로그램이 실제 글자로 두고 PSD 색을 background-clip:text 로 칠하되 기울임·획·그림자 등 효과가 더 걸린 것은 자동으로 이미지에 남기고(4절 표, 사용자 지시 2026-11-23·11-30),
   오픈마켓은 프로그램이 자동으로 이미지에 남긴다. 그런 글자가 제목이면 headings 에 넣고, 그 글자를 덮는 사진 띠(photos)를 만들지 않는다.
   그 밖에 남겨야 할 것만 적는다: 도표·그림에 구워진 번호 라벨, 로고 타입, 사진 위에 얹혀 사진과 함께 있어야 하는 글자 등. 없으면 [].
 - headings: 텍스트 레이어 id → 제목 단계. 글자가 있는 섹션마다 대제목 하나만 2 (h2), 소제목은 3·4 (8-2 1항, 7-2-1 — 고도몰 소제목 태그 처리는 프로그램이 한다).
@@ -131,7 +131,7 @@ export function buildPlanMessages(req: PlanRequest): Anthropic.Beta.BetaMessageP
   const { meta, summary, tiles } = req;
   const head = `${jobBlock(meta)}
 
-${docBlock(summary, `\n사용 레이어 ${summary.layers.length}개 / 제외(숨김) ${summary.hiddenCount}개 / 텍스트 ${summary.texts.length}개${meta.channel === 'openmarket' ? '' : `\n최상위 폭·배율 (고도몰 최대 ${GODO_MAX_W}px, 프로그램이 넣는다 — 참고용):\n${godoRootCss('{prefix}', summary.width)}`}`)}
+${docBlock(summary, `\n사용 레이어 ${summary.layers.length}개 / 제외(숨김) ${summary.hiddenCount}개 / 텍스트 ${summary.texts.length}개${meta.channel === 'openmarket' ? '' : `\n최상위 폭·배율 (고도몰 ${meta.target === 'board' ? `게시판 본문 최대 ${GODO_BOARD_MAX_W}` : `상세 영역 최대 ${GODO_MAX_W}`}px, 프로그램이 넣는다 — 참고용):\n${godoRootCss('{prefix}', summary.width, meta.target)}`}`)}
 
 <layers>
 ${JSON.stringify(summary.layers)}
@@ -247,11 +247,35 @@ const REVIEW_TASK = `<task>
   {"key":"rules","findings":[{"level":"warn","message":"무엇이 왜 문제인지 (규칙 절 번호)","where":"섹션 이름·레이어 id·글자 일부","fix":"어떻게 고치면 되는지"}]},
   {"key":"seo","findings":[]},
   {"key":"layers","findings":[]}],
- "falsePositives":[{"finding":"code_findings 의 해당 줄 일부","why":"오탐이라고 보는 이유"}]}
+ "falsePositives":[{"finding":"code_findings 의 해당 줄 일부","why":"오탐이라고 보는 이유"}],
+ "planFix":"구조 계획에 보낼 수정 요청 (없으면 빈 문자열)"}
 </review>
 
+planFix — 검토만 하지 않고 고친다 (사용자 지시 2026-11-30):
+- 마크업은 프로그램이 구조 계획(sections·photos·keepInImage·headings)으로 만든다. 위 findings 와 <code_findings> 중 구조 계획을 바꾸면 없어지는 것을
+  구조 계획 담당에게 보내는 수정 요청 한 묶음으로 쓴다. 이 요청은 사람 확인 없이 바로 적용되고, 점검 결과가 나빠지면 버려진다.
+- 레이어 id 와 바꿀 내용을 구체적으로, 한 줄에 하나씩 「- 」로 시작해 쓴다.
+  예: 「- #1311 은 사유가 약하므로 keepInImage 에서 빼 HTML 글자로」 「- #2129 를 headings 3 으로, 장식 문구 #2120 은 제목에서 뺌」 「- s03 경계를 #1500 위 빈 줄(y 4210)로 옮김」
+- 넣지 않는 것: PSD 를 고쳐야 하는 것(오탈자·뒤틀기·웹폰트 표에 없는 폰트 등 info), 프로그램만 고칠 수 있는 것, 규칙대로 한 처리, 확실하지 않은 것.
+  규칙상 CSS 로 못 옮겨 이미지에 남긴 글자(여러 줄·일부만 가짜 기울임·뒤틀기·클리핑 등 kept 사유가 규칙에 맞는 것)를 글자로 바꾸라고 하지 않는다.
+- 고칠 것이 없으면 "" 로 둔다.
+
 기준:
-- level: error = 규칙 위반이 확실하고 붙여넣기 전에 고쳐야 함 / warn = 고치는 게 좋음 / info = 참고 (오탈자·PSD 기획 제안 등).
+- level: error = 치명적인 것만 — 붙여넣으면 화면·쇼핑몰이 깨지거나, 쇼핑몰이 지우거나 막거나, 검색 정책 위반(숨긴 글자 등)인 것 / warn = 고치는 게 좋음 (alt·제목 구조·SEO 품질 등 화면이 깨지지 않는 규칙 위반은 여기) / info = 참고 (오탈자·PSD 기획 제안 등).
+- error·warn 은 마크업(구조 계획·프로그램)을 고쳐 없앨 수 있는 것만. PSD 를 고쳐야 하는 것(오탈자·뒤틀기·웹폰트 표에 없는 폰트·공백으로 맞춘 칸 등, 1-1 PSD 작성 가이드)은
+  info 로 layers 에 한 번만 묶고, fix 는 「디자이너에게 PSD 수정 요청」으로 쓴다.
+- 같은 문제를 두 번 적지 않는다: <code_findings> 에 이미 있는 것(같은 레이어·같은 사유)과, 다른 관점에서 이미 적은 것은 다시 적지 않는다.
+- 아래는 규칙대로 한 처리이므로 지적하지 않는다 (8-2 1~3항):
+  이미지로 남긴 제목은 제목 태그로 감싼 <img alt="원문"> / 제목이 될 짧은 문구가 없는 섹션(문의처 등)은 h2 없이 섹션 이름 aria-label /
+  글자·숫자가 없는 기호 아이콘(📞·×)은 alt 없이 장식.
+- 아래는 이미 알고 있는 것이라 매번 적지 않는다 (2026-11-30 변환 이력 검토: 거의 모든 검토에 똑같이 반복돼 정작 고칠 것을 가렸다):
+  · 게시판 글(7-2-2)에 저장할 때 <style>·class·role 이 남는지 아직 모름 / Pagefy 에 띠·버튼 링크 입력 기능이 없음 / 전화번호 tel 링크 없음
+  · PSD 에 첫 화면 요약 문장·스펙 표·FAQ·보증·부가세 안내가 없음 (8-3 4항 — 마크업이 아니라 기획 내용이라 PSD 를 고쳐야 함)
+  · 오픈마켓 섹션 이미지 방식이라 수치·도표가 alt 로만 전달됨 (7-3-1 1항, 방식의 한계)
+  · 처음 올리는 플랫폼이면 실제 상품 페이지에서 확인하라는 안내
+  위 내용이 이 작업에서 실제 문제(예: 핵심 정보가 아예 사라짐)를 만들 때만 한 번 적는다.
+- 한 줄에 나란한 글자(항목·값, 가격표 칸)는 프로그램이 <p> 하나에 칸(<span>)으로 묶는다. 칸 사이 줄바꿈으로 떼어 읽어도 짝이 남는다 — 이 구조를 「낱개 p 나열」로 지적하지 않는다.
+  여러 줄이 한 레이어에 들어 있는 세로 열(항목 열·값 열이 따로인 표)처럼 짝이 실제로 끊긴 경우만 적는다.
 - 근거가 자료에 있는 것만 적는다. 추측으로 문제를 만들지 않는다. 문제가 없으면 findings 를 [] 로 둔다.
 - 한 관점에 findings 는 많아야 8개. 같은 종류는 하나로 묶고 where 에 예를 적는다.
 - message·fix 는 디자이너도 알아듣게 짧은 한국어로. 규칙 절 번호는 괄호로.

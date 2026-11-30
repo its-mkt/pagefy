@@ -78,6 +78,15 @@ export const WEB_FONTS: WebFont[] = [
     faces: { 300: 'Light', 500: 'Medium', 700: 'Bold' } as Record<number, string>,
     source: 'G마켓 자유 사용·재배포 (noonnu 366) · jsdelivr projectnoonnu/noonfonts_2001@1.1 (woff 만 있음)',
   },
+  // 2026-11-30 추가: 게시판 이벤트 디자인(HUAWEI 2611)의 제목 글꼴 — 표에 없어 제목이 이미지로 구워졌다 (담당자 요청)
+  {
+    family: 'GangwonEduPower',
+    test: /^GangwonEduPower(ExtraBold)?A?$/i,
+    cssName: 'dp-gangwonedupower',
+    weight: () => 800,
+    faces: { 800: 'https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2201-2@1.0/GangwonEduPowerExtraBoldA.woff' },
+    source: '강원교육 서체 — 웹·판매용 저작물 포함 무료 사용, 글꼴 자체 판매만 금지 (강원도교육청·산돌구름 무료폰트 안내) · jsdelivr projectnoonnu/noonfonts_2201-2@1.0 (woff 만 있음, 2026-11-30 200 확인)',
+  },
   {
     family: 'Cafe24Ohsquare',
     test: /^Cafe24Ohsquare(OTF)?$/i,

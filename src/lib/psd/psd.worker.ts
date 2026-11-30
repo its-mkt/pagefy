@@ -98,7 +98,13 @@ self.onmessage = async (e: MessageEvent<WorkerIn>) => {
         compositeCanvas = renderDocument(psd, { skipText: false });
       } else {
         // 원본 합성이 있으면 글자 뺀 배경도 원본을 기본으로 하고, 텍스트 자리만 브라우저 합성으로 덮는다 (hybrid.ts, 2026-11-27)
-        const hy = hybridBackground(compositeCanvas, notextCanvas, summary.texts);
+        // 글자 픽셀(Photoshop 이 그린 텍스트 레이어 래스터)을 주면 글자 모양만 덮는다 — 같은 상자 안 아이콘·효과는 원본 색 유지 (2026-11-30)
+        const p0 = psd;
+        const hy = hybridBackground(compositeCanvas, notextCanvas, summary.texts, (t) => {
+          const l = findLayer(p0.children, t.id);
+          const canvas = l?.imageData ? pixelsToCanvas(l.imageData) : null;
+          return canvas && l ? { canvas, left: l.left ?? 0, top: l.top ?? 0 } : null;
+        });
         notextCanvas = hy.canvas;
         // 조정 레이어·표준 외 혼합 모드·못 그리는 효과는 이제 글자 둘레에서만 문제가 된다 → 그 경우는 아래 경계 경고가 잡으므로 일반 경고는 뺀다
         summary.warnings = summary.warnings.filter((w) => !/^조정 레이어 \d+개|^표준 외 혼합모드|^"글자 뺀 배경"에 못 그리는 효과/.test(w));

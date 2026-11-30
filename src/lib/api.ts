@@ -1,8 +1,9 @@
 // 생성 API 호출. 배포(its.itket.com/pagefy)는 Supabase 함수, 개발(yarn dev)은 로컬 서버(/api)
 import { normMarket } from '../../shared/markets';
-import { boardYear } from '../../shared/types';
+import { boardYear, pickBoard } from '../../shared/types';
 import type { Channel, GodoGoods, HealthInfo, PlanRequest, ReviewRequest, SectionRequest, StreamEvent } from '../../shared/types';
 import type { AdminSettingsRequest, AdminStats, BudgetInfo } from '../../shared/ops';
+import type { UploadTarget } from '../../core/upload';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, currentToken } from './supabase';
 
 /** true 면 생성 API 로 Supabase 함수를 쓴다 (배포). 개발 중에도 VITE_PAGEFY_CLOUD=1 이면 함수를 쓴다 (실제 Claude 비용) */
@@ -132,24 +133,15 @@ export async function collect(
 
 // ───── 이미지 호스팅 업로드 (서버가 FTP 로 올린다, core/upload.ts) ─────
 
-/** 이미지는 <공개 주소 루트>/<채널>/<슬러그>/<파일명>, 오픈마켓은 …/openmarket/<플랫폼>/<슬러그>/<파일명> 에 올린다 (규칙 6-1, shared/types.ts imageFolder) */
-export interface UploadTarget {
-  channel: string;
-  slug: string;
-  /** 오픈마켓 플랫폼 — channel 이 openmarket 이면 꼭 보낸다 (서버가 없으면 거절) */
-  market?: string;
-  publicRoot: string;
-  /** 고도몰 게시판 글 — …/data/post/<채널>/<게시판>/<슬러그>/ 에 올린다 (2026-11-27) */
-  target?: 'board';
-  board?: string;
-  /** 게시판 글 연도 폴더 YYYY (작업 판의 연도) */
-  year?: string;
-}
+/** 이미지는 <공개 주소 루트>/<채널>/<슬러그>/<파일명>, 오픈마켓은 …/openmarket/<플랫폼>/<슬러그>/<파일명> 에 올린다 (규칙 6-1, shared/types.ts imageFolder) — 모양은 서버와 같은 core/upload.ts */
+export type { UploadTarget };
 
 /** 작업 설정·결과 meta → 업로드할 곳 (shared/types.ts imageFolder·rootFor 와 같은 규칙) */
-export function uploadTargetFor(m: { channel: Channel; slug: string; market?: string; publicRoot: string; target?: string; board?: string; rev?: string }): UploadTarget {
-  if (m.channel === 'openmarket') return { channel: m.channel, slug: m.slug, market: normMarket(m.market), publicRoot: m.publicRoot };
-  return { channel: m.channel, slug: m.slug, publicRoot: m.publicRoot, ...(m.target === 'board' ? { target: 'board' as const, board: m.board ?? '', year: boardYear(m.rev) } : {}) };
+export function uploadTargetFor(m: { channel: Channel; slug: string; market?: string; publicRoot: string; target?: string; board?: string; rev?: string; test?: boolean }): UploadTarget {
+  // 테스트용 작업 결과는 …/_test/<슬러그> 에 (shared/types.ts imageFolder)
+  const test = m.test ? { test: true } : {};
+  if (m.channel === 'openmarket') return { channel: m.channel, slug: m.slug, market: normMarket(m.market), publicRoot: m.publicRoot, ...test };
+  return { channel: m.channel, slug: m.slug, publicRoot: m.publicRoot, ...(m.target === 'board' ? { target: 'board' as const, board: pickBoard(m.channel, m.board), year: boardYear(m.rev) } : {}), ...test };
 }
 
 /** 올린 파일 하나 — backup 이 있으면 같은 이름 파일을 덮어쓴 것 (서버에 옛 파일을 그 숨김 이름으로 보관) */

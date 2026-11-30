@@ -87,7 +87,7 @@ export default function SummaryPanel({ loaded }: { loaded: Loaded }) {
                 <img src={view === 'composite' ? loaded.compositeUrl : loaded.notextUrl} alt={view === 'composite' ? 'PSD 합성 렌더' : '글자 뺀 배경 합성'} decoding="async" />
               )}
             </div>
-            <p className="hint">"글자 뺀 배경"은 브라우저로 다시 합성한 것입니다. 그림자·광선·오버레이·획은 근사해서 그리고, 내부 그림자·경사 같은 효과와 조정 레이어는 빠집니다. PSD 합성과 비교해 보세요.</p>
+            <p className="hint">"글자 뺀 배경"은 PSD 합성 그대로이고, 글자가 있던 자리(글자 모양 + 효과 퍼짐)만 브라우저가 다시 그려 둘레 색에 맞춘 것입니다. 글자 밑에 무늬·그라데이션이 있으면 그 자리가 원본과 조금 다를 수 있으니 PSD 합성과 비교해 보세요.</p>
           </div>
         </div>
       </Fold>

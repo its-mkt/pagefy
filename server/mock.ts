@@ -163,6 +163,8 @@ export function mockReviewOutput(req: ReviewRequest): string {
       { key: 'layers', findings: kept.length ? [{ level: 'info', message: `MOCK: 이미지에 남긴 글자 ${kept.length}개를 받았습니다`, where: kept.slice(0, 3).map((t) => `#${t.id}`).join(', '), fix: '' }] : [] },
     ],
     falsePositives: [],
+    // 자동 수정 흐름 점검용 — MOCK 계획 수정은 내용을 바꾸지 않으므로 「나아지지 않아 이전 결과 유지」로 끝난다
+    planFix: kept.length ? `- MOCK: #${kept[0].id} 확인 (자동 수정 흐름 점검)` : '',
   };
   return `<review>
 ${JSON.stringify(review)}

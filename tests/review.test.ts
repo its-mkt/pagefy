@@ -40,8 +40,8 @@ describe('reviewMarkup', () => {
     expect(find(passes, 'rules', /선택자/)?.samples).toContain('body');
     expect(find(passes, 'seo', /건너뜀/)?.level).toBe('warn');
     expect(find(passes, 'seo', /숨긴 글자/)?.level).toBe('error');
-    expect(find(passes, 'seo', /<p> 안에 블록/)?.level).toBe('error');
-    expect(find(passes, 'seo', /제목 안 이미지인데 alt/)?.level).toBe('error');
+    expect(find(passes, 'seo', /<p> 안에 블록/)?.level).toBe('warn');
+    expect(find(passes, 'seo', /제목 안 이미지인데 alt/)?.level).toBe('warn');
     expect(find(passes, 'seo', /엇갈려 닫힌/)?.samples?.join()).toMatch(/span/);
     expect(find(passes, 'seo', /엇갈려|닫히지 않은/)).toBeTruthy();
   });
@@ -68,7 +68,7 @@ describe('reviewMarkup', () => {
     const ss = reviewMarkup({ html, summary: s, plan: plan(), meta: om('smartstore'), baseUrl: base, kept: new Map([[1, '오픈마켓 섹션 이미지에 들어간 글자']]) });
     expect(find(ss, 'rules', /<style>/)?.level).toBe('error');
     expect(find(ss, 'rules', /<table>/)?.level).toBe('error');
-    expect(find(ss, 'seo', /파일 이름이 alt/)?.level).toBe('error');
+    expect(find(ss, 'seo', /파일 이름이 alt/)?.level).toBe('warn');
     const gm = reviewMarkup({ html, summary: s, plan: plan({ images: [{ file: 's00_bg-main.jpg', kind: 'bg', source: 'notext', x0: 0, y0: 0, x1: 100, y1: 400 }] }), meta: om('gmarket'), baseUrl: base, kept: new Map() });
     expect(find(gm, 'rules', /max-width — ESM/)?.level).toBe('error');
     expect(find(gm, 'rules', /3배 넘는/)?.level).toBe('error');

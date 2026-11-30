@@ -9,9 +9,12 @@ import { godoCap, godoMaxWidth } from '../../shared/width';
 import { MARKETS, normMarket } from '../../shared/markets';
 import type { LayoutResult } from './layoutCheck';
 import type { SimResult } from './editorSim';
+import { MAX_REVIEW_MARKUP } from '../../core/validate';
 import { COPY_END, COPY_START, copySection } from './output';
+import { symbolOnly } from './html';
 
-export type ReviewLevel = 'error' | 'warn' | 'info' | 'ok';
+/** error 는 치명적인 것만 — 붙여넣으면 화면·쇼핑몰이 깨짐, 쇼핑몰이 지우거나 막음, 검색 정책 위반(숨긴 글자). alt·제목 구조 같은 품질 문제는 warn(확인) (사용자 지시 2026-11-30) */
+export type ReviewLevel ='error' | 'warn' | 'info' | 'ok';
 
 export interface ReviewFinding {
   level: ReviewLevel;
@@ -58,6 +61,26 @@ const ENT: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apo
 const decode = (s: string) => s.replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (m, e: string) => ENT[e.toLowerCase()] ?? (e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : m));
 const squash = (s: string) => s.replace(/\s+/g, '');
 const short = (s: string, n = 24) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
+/** 수준 이름표 (화면·보고 글 공용) */
+export const LEVEL_LABEL: Record<ReviewLevel, string> = { error: '오류', warn: '확인', info: '참고', ok: '통과' };
+
+/** 구조 계획(Claude)이 이미지로 남긴 글자 = keepInImage 에서 왔고 프로그램 자동 사유(bakeHint·효과·폰트 등, codegen autoKeep)가 먼저 붙지 않은 것 */
+function keptByPlan(x: ReviewInput, t: TextInfo) {
+  if (t.bakeHint) return false;
+  const k = (x.plan.keepInImage ?? []).find((k) => k.id === t.id);
+  return !!k && x.kept.get(t.id) === (k.reason || '계획에서 이미지로');
+}
+
+/** 단계 하나의 지적 모음 — 예시는 limit 개까지, clean() = 오류·확인이 없음 */
+function collector(limit: number) {
+  const f: ReviewFinding[] = [];
+  return {
+    f,
+    add: (level: ReviewLevel, message: string, samples?: string[]) => f.push({ level, message, samples: samples?.slice(0, limit) }),
+    clean: () => !f.some((i) => i.level === 'error' || i.level === 'warn'),
+  };
+}
 const firstLine = (t: TextInfo) => t.lines.find((l) => l.trim())?.trim() ?? t.text.trim();
 const stripStyle = (s: string) => s.replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
 /** 태그를 빼고 화면에 보이는 글자만 (alt 제외) */
@@ -157,8 +180,7 @@ function stuffed(alt: string) {
 // ───── 1단계: 규칙·플랫폼 ─────
 
 function reviewRules(x: ReviewInput, copy: string): ReviewPass {
-  const f: ReviewFinding[] = [];
-  const add = (level: ReviewLevel, message: string, samples?: string[]) => f.push({ level, message, samples: samples?.slice(0, 5) });
+  const { f, add, clean } = collector(5);
   const openmarket = x.meta.channel === 'openmarket';
   const market = normMarket(x.meta.market);
   const spec = MARKETS[market];
@@ -211,18 +233,22 @@ function reviewRules(x: ReviewInput, copy: string): ReviewPass {
     const unscoped = selectors.filter((s) => prefix && !s.includes(`.${prefix}`) && !s.includes(`#${prefix}`));
     if (unscoped.length) add('error', `상세 영역 밖까지 걸리는 CSS 선택자 ${unscoped.length}개 — 접두사 class 안으로만 (7-2)`, unscoped);
     const hn = (body.match(/<h[3-6][\s>]/gi) || []).length;
-    if (hn) add('error', `<h3>~<h6> ${hn}개 — 아이티켓 스킨이 상세 영역 h3 를 숨김. 소제목은 <p role="heading" aria-level="3"> (7-2-1)`);
+    // 게시판 글은 h3 숨김 선택자(.item_goods_sec) 밖이라 숨겨지지 않는다 (7-2-2) — 오류 대신 안내만
+    if (hn) {
+      if (x.meta.target === 'board') add('info', `<h3>~<h6> ${hn}개 — 게시판 글은 h3 가 숨겨지지 않음 (7-2-2). 상품 상세로 옮길 때는 <p role="heading" aria-level="3"> 로`);
+      else add('error', `<h3>~<h6> ${hn}개 — 아이티켓 스킨이 상세 영역 h3 를 숨김. 소제목은 <p role="heading" aria-level="3"> (7-2-1)`);
+    }
     const cap = godoCap(x.meta.target);
     const maxW = godoMaxWidth(x.summary.width, x.meta.target);
     const widths = [...copy.matchAll(/max-width\s*:\s*(\d+(?:\.\d+)?)px/gi)].map((m) => +m[1]);
     if (!widths.includes(maxW)) add('warn', `최상위 max-width:${maxW}px 가 없음 (7-2, ${x.meta.target === 'board' ? '게시판 본문' : '상세 영역'} 최대 ${cap}px)`);
-    if (widths.some((w) => w > cap)) add('error', `max-width ${Math.max(...widths)}px — 고도몰 ${x.meta.target === 'board' ? '게시판 본문' : '상세 영역'} ${cap}px 넘음 (7-2)`);
+    if (widths.some((w) => w > cap)) add('warn', `max-width ${Math.max(...widths)}px — 고도몰 ${x.meta.target === 'board' ? '게시판 본문' : '상세 영역'} ${cap}px 넘음 (7-2)`);
     if (!/user-select\s*:\s*none\s*!important/i.test(copy)) add('warn', '글자 선택 막기(user-select:none!important) 없음 (7-6)');
     if (/@media\b[^{]*\b(max|min)-width/i.test(copy)) add('warn', '@media 폭 조건 — 7-5: 휴대폰도 비율 축소만');
     // 섹션 묶음 (8-2 2항): aria-labelledby 가 가리키는 id 가 있어야 한다
     const labelled = [...body.matchAll(/aria-labelledby\s*=\s*"([^"]+)"/gi)].map((m) => m[1]);
     const lost = labelled.filter((l) => !ids.includes(l));
-    if (lost.length) add('error', `aria-labelledby 가 가리키는 제목 id 가 없음 ${lost.length}곳 (8-2 2항)`, lost);
+    if (lost.length) add('warn', `aria-labelledby 가 가리키는 제목 id 가 없음 ${lost.length}곳 (8-2 2항)`, lost);
     if (!/<section\b/i.test(body)) add('warn', '<section> 묶음이 없음 — 고도몰은 섹션마다 <section aria-labelledby> (8-2 2항)');
   } else {
     // 7-3·7-3-1·7-4 오픈마켓
@@ -260,15 +286,14 @@ function reviewRules(x: ReviewInput, copy: string): ReviewPass {
     const changed = x.sim.changes.filter((c) => !c.strict && c.level === 'changed');
     if (changed.length) add('info', `에디터가 바꾸는 것 ${changed.length}종: ${changed.map((c) => c.what).slice(0, 4).join(' · ')} — 화면은 「쇼핑몰 미리보기」에서 확인`);
   }
-  if (!f.some((i) => i.level === 'error' || i.level === 'warn')) add('ok', `${openmarket ? `${spec.label} 오픈마켓` : '고도몰'} 규칙 위반 없음`);
+  if (clean()) add('ok', `${openmarket ? `${spec.label} 오픈마켓` : '고도몰'} 규칙 위반 없음`);
   return { ...REVIEW_STEPS[0], findings: f, stats: `${openmarket ? spec.label : '고도몰'} · 이미지 ${imgs.length}개${x.sim ? ' · 에디터 흉내 포함' : ''}` };
 }
 
 // ───── 2단계: SEO·GEO·AEO·alt·마크업 ─────
 
 function reviewSeo(x: ReviewInput, copy: string): ReviewPass {
-  const f: ReviewFinding[] = [];
-  const add = (level: ReviewLevel, message: string, samples?: string[]) => f.push({ level, message, samples: samples?.slice(0, 5) });
+  const { f, add, clean } = collector(5);
   const openmarket = x.meta.channel === 'openmarket';
   const body = stripStyle(copy);
   const heads = headingSpans(copy);
@@ -277,37 +302,40 @@ function reviewSeo(x: ReviewInput, copy: string): ReviewPass {
   // 제목 구조 (8-2 1항·8-4)
   const h2 = heads.filter((h) => h.level === 2);
   const h1 = heads.filter((h) => h.level === 1);
-  if (h1.length) add('error', `<h1> ${h1.length}개 — 쇼핑몰 상품명 h1 과 겹침 (8-2 1항)`);
-  if (!h2.length) add('error', '<h2> 가 하나도 없음 — 검색·AI 가 섹션 주제를 못 읽음 (8-2 1항)');
+  if (h1.length) add('warn', `<h1> ${h1.length}개 — 쇼핑몰 상품명 h1 과 겹침 (8-2 1항)`);
+  if (!h2.length) add('warn', '<h2> 가 하나도 없음 — 검색·AI 가 섹션 주제를 못 읽음 (8-2 1항)');
   if (heads.length && heads[0].level > 2) add('warn', `첫 제목이 h${heads[0].level} — 섹션 대제목 h2 부터 (8-2 1항)`, [heads[0].text]);
   const skips: string[] = [];
   for (let i = 1; i < heads.length; i++) if (heads[i].level > heads[i - 1].level + 1) skips.push(`h${heads[i - 1].level} → h${heads[i].level} 「${short(heads[i].text)}」`);
   if (skips.length) add('warn', `제목 단계를 건너뜀 ${skips.length}곳 (h2 다음 h4 금지, 8-2 1항)`, skips);
   const empty = heads.filter((h) => !h.text.trim());
-  if (empty.length) add('error', `글자도 alt 도 없는 빈 제목 ${empty.length}개 (8-4)`);
+  if (empty.length) add('warn', `글자도 alt 도 없는 빈 제목 ${empty.length}개 (8-4)`);
   // 섹션 하나 = 주제 하나 (8-3 1항): 섹션 수와 h2 수
+  // 제목 모양 글자가 없는 섹션(연락처·안내 등)은 h2 대신 섹션 이름 aria-label 로 묶는다 — 그 섹션은 빼고 센다 (codegen headingLike)
   const secCount = x.plan.sections.length;
-  if (h2.length && h2.length < secCount) add('warn', `섹션 ${secCount}개 중 h2 가 ${h2.length}개 — 대제목 없는 섹션이 있음 (8-3 1항: 섹션마다 h2 하나)`);
+  const named = (body.match(/<(section|div)\b[^>]*\saria-label\s*=/gi) || []).length;
+  if (h2.length && h2.length + named < secCount) add('warn', `섹션 ${secCount}개 중 h2 가 ${h2.length}개 — 대제목 없는 섹션이 있음 (8-3 1항: 섹션마다 h2 하나)`);
   const longH = heads.filter((h) => h.text.length > 80);
   if (longH.length) add('warn', `80자 넘는 제목 ${longH.length}개 — 본문이 제목 태그에 들어갔을 수 있음`, longH.map((h) => short(h.text, 40)));
 
   // alt (8-2 6항)
   const noAlt = imgs.filter((i) => i.alt == null);
-  if (noAlt.length) add('error', `alt 속성 없는 <img> ${noAlt.length}개 (8-4)`, noAlt.map((i) => i.src.split('/').pop() ?? ''));
+  if (noAlt.length) add('warn', `alt 속성 없는 <img> ${noAlt.length}개 (8-4)`, noAlt.map((i) => i.src.split('/').pop() ?? ''));
   const emptyIn = imgs.filter((i) => i.alt === '' && i.inHeading);
-  if (emptyIn.length) add('error', `제목 안 이미지인데 alt 가 비어 있음 ${emptyIn.length}개 — 제목이 빈칸이 됨`);
+  if (emptyIn.length) add('warn', `제목 안 이미지인데 alt 가 비어 있음 ${emptyIn.length}개 — 제목이 빈칸이 됨`);
   const emptyAlt = imgs.filter((i) => i.alt === '' && !i.inHeading);
   // 오픈마켓은 모든 이미지에 alt 를 요구하는 플랫폼이 있다 (7-3-1 1-1항)
   if (openmarket && emptyAlt.length) add('warn', `alt 가 빈 이미지 ${emptyAlt.length}개 — 11번가·G마켓·롯데온은 모든 이미지에 alt 를 요구 (7-3-1 1-1항)`);
   const generic = imgs.filter((i) => i.alt && GENERIC_ALT.test(i.alt.trim()));
   if (generic.length) add('warn', `뜻 없는 alt(「이미지」「사진」 등) ${generic.length}개 — 보이는 것을 구체적으로 (8-2 6항)`, generic.map((i) => i.alt!));
   const fileAlt = imgs.filter((i) => i.alt && FILE_ALT.test(i.alt));
-  if (fileAlt.length) add('error', `파일 이름이 alt 로 들어감 ${fileAlt.length}개 (8-2 6항)`, fileAlt.map((i) => i.alt!));
+  if (fileAlt.length) add('warn', `파일 이름이 alt 로 들어감 ${fileAlt.length}개 (8-2 6항)`, fileAlt.map((i) => i.alt!));
   const stuff = imgs.map((i) => i.alt && stuffed(i.alt)).filter(Boolean) as string[];
   if (stuff.length) add('warn', `alt 에 같은 낱말 되풀이(키워드 나열 의심) ${stuff.length}개 (8-2 6항·9항)`, stuff);
   if (!openmarket) {
     // 고도몰은 사진 alt 가 사진마다 달라야 (같은 alt 여러 장 = 키워드 반복)
-    const alts = imgs.map((i) => i.alt?.trim()).filter((a): a is string => !!a);
+    // 번호 라벨(1·2·01…)처럼 세 글자 이하 alt 는 반복돼도 키워드 나열이 아니다 (사진 위 포트 번호 등)
+    const alts = imgs.map((i) => i.alt?.trim()).filter((a): a is string => !!a && squash(a).length > 3);
     const dup = [...new Set(alts.filter((a, i) => alts.indexOf(a) !== i))];
     if (dup.length) add('warn', `같은 alt 를 여러 이미지에 씀 ${dup.length}종 — 같은 문구 반복 금지 (8-2 6항)`, dup.map((a) => short(a, 30)));
   }
@@ -315,16 +343,23 @@ function reviewSeo(x: ReviewInput, copy: string): ReviewPass {
   // 제품 정식 이름 (8-2 8항) — 글자나 alt 어디엔가 있어야 AI 가 무엇의 정보인지 안다
   const text = visibleText(copy);
   const altAll = imgs.map((i) => i.alt ?? '').join(' ');
+  // 상품명 칸이 PSD 파일 이름 그대로(「2611_HUAWEI_아이티켓」처럼 밑줄·날짜 번호)면 제품 정식 이름이 아니므로 보지 않는다
+  // (2026-11-30 검토 기록: Claude 가 3번 연속 오탐으로 돌려보냄)
   const name = x.meta.productName.trim();
-  if (name && !squash(text + altAll).toLowerCase().includes(squash(name).toLowerCase())) add('info', `제품명 「${name}」이 글자·alt 어디에도 그대로 없음 — PSD 표기가 다르면 괜찮음 (8-2 8항: 같은 이름으로 통일)`);
+  const fileLike = /_|^\d{4}[_\s-]/.test(name);
+  if (name && !fileLike && !squash(text + altAll).toLowerCase().includes(squash(name).toLowerCase())) add('info', `제품명 「${name}」이 글자·alt 어디에도 그대로 없음 — PSD 표기가 다르면 괜찮음 (8-2 8항: 같은 이름으로 통일)`);
 
   // 핵심 수치는 글자로 (8-2 4항) — 고도몰만 (오픈마켓은 섹션 이미지 방식이라 alt 로만 전달, 7-3-1 1항)
   const kept = x.summary.texts.filter((t) => x.kept.has(t.id));
   const keptFacts = [...new Set(kept.flatMap((t) => facts(t.text)))];
   const textFacts = new Set(facts(text).map((s) => s.toLowerCase()));
   if (!openmarket) {
-    const onlyImg = keptFacts.filter((s) => !textFacts.has(s.toLowerCase()));
-    if (onlyImg.length) add('warn', `이미지(alt)에만 있는 핵심 수치 ${onlyImg.length}개 — 모델·용량·크기 같은 수치는 HTML 글자로 (8-2 4항)`, onlyImg);
+    // 구조 계획이 이미지로 남긴 수치는 계획을 고치면 되므로 확인, PSD 속성(효과·가짜 기울임 등) 때문에 이미지가 된 수치는 PSD 를 고쳐야 하므로 참고 (1-1 6·7번)
+    const only = (ts: TextInfo[]) => [...new Set(ts.flatMap((t) => facts(t.text)))].filter((s) => !textFacts.has(s.toLowerCase()));
+    const byPlan = only(kept.filter((t) => keptByPlan(x, t)));
+    const byPsd = only(kept.filter((t) => !keptByPlan(x, t))).filter((s) => !byPlan.includes(s));
+    if (byPlan.length) add('warn', `구조 계획이 이미지로 남겨 alt 에만 있는 핵심 수치 ${byPlan.length}개 — 모델·용량·크기 같은 수치는 HTML 글자로 (8-2 4항)`, byPlan);
+    if (byPsd.length) add('info', `PSD 글자 속성(효과·가짜 기울임 등) 때문에 이미지가 된 핵심 수치 ${byPsd.length}개 — alt 에는 있음. 글자로 내려면 디자이너에게 PSD 수정 요청 (1-1 6·7번)`, byPsd);
   } else if (keptFacts.length) add('info', `핵심 수치 ${keptFacts.length}개는 섹션 이미지 alt 로만 전달됩니다 (오픈마켓 방식, 7-3-1 1항)`);
 
   // 글자 노출 비율 — 검색·AI 가 읽는 실제 글자
@@ -354,14 +389,14 @@ function reviewSeo(x: ReviewInput, copy: string): ReviewPass {
   const bal = tagBalance(copy);
   if (bal.unclosed.length) add('error', `닫히지 않은 태그 ${bal.unclosed.length}개`, bal.unclosed.map((t) => `<${t}>`));
   if (bal.mismatched.length) add('error', `엇갈려 닫힌 태그 ${bal.mismatched.length}곳`, bal.mismatched);
-  if (bal.blockInP.length) add('error', `<p> 안에 블록 태그 ${bal.blockInP.length}곳 — 브라우저가 <p> 를 끊어 구조가 바뀜`, bal.blockInP);
+  if (bal.blockInP.length) add('warn', `<p> 안에 블록 태그 ${bal.blockInP.length}곳 — 브라우저가 <p> 를 끊어 구조가 바뀜`, bal.blockInP);
   const ids = [...body.matchAll(/\sid\s*=\s*"([^"]+)"/gi)].map((m) => m[1]);
   const dupIds = [...new Set(ids.filter((v, i) => ids.indexOf(v) !== i))];
-  if (dupIds.length) add('error', `같은 id 가 두 번 이상 ${dupIds.length}종`, dupIds);
+  if (dupIds.length) add('warn', `같은 id 가 두 번 이상 ${dupIds.length}종`, dupIds);
   const emptyP = (body.match(/<p\b[^>]*>\s*<\/p>/gi) || []).length;
   if (emptyP > 2) add('info', `빈 <p> ${emptyP}개`);
 
-  if (!f.some((i) => i.level === 'error' || i.level === 'warn')) add('ok', '제목 구조·alt·숨긴 글자·마크업 짜임 문제 없음');
+  if (clean()) add('ok', '제목 구조·alt·숨긴 글자·마크업 짜임 문제 없음');
   const h3 = heads.filter((h) => h.level === 3).length;
   return {
     ...REVIEW_STEPS[1],
@@ -373,8 +408,7 @@ function reviewSeo(x: ReviewInput, copy: string): ReviewPass {
 // ───── 3단계: PSD 레이어 대응 ─────
 
 function reviewLayers(x: ReviewInput, copy: string): ReviewPass {
-  const f: ReviewFinding[] = [];
-  const add = (level: ReviewLevel, message: string, samples?: string[]) => f.push({ level, message, samples: samples?.slice(0, 8) });
+  const { f, add, clean } = collector(8);
   const openmarket = x.meta.channel === 'openmarket';
   const imgs = imgTags(copy);
   const textHay = squash(visibleText(copy));
@@ -391,15 +425,16 @@ function reviewLayers(x: ReviewInput, copy: string): ReviewPass {
   for (const t of texts) {
     const inText = has(textHay, t);
     const inAlt = has(altHay, t);
-    if (x.kept.has(t.id)) (inAlt || inText ? asImgOk : keptNoAlt).push(t);
+    // 기호뿐인 아이콘(📞 등)은 alt 가 없어도 잃는 정보가 없다
+    if (x.kept.has(t.id)) (inAlt || inText || symbolOnly(t.text) ? asImgOk : keptNoAlt).push(t);
     else if (inText) asText.push(t);
     else if (inAlt) asAlt.push(t);
     else lost.push(t);
   }
 
   // 빠진 글자 (9절 4항)
-  if (lost.length) add('error', `HTML 글자에도 alt 에도 없는 텍스트 레이어 ${lost.length}개 (9절 4항)`, lost.map(tag));
-  if (keptNoAlt.length) add('error', `이미지에 남겼는데 alt 에 원문이 없는 글자 ${keptNoAlt.length}개 — 검색·AI 가 못 읽음 (4절·8-2 3항)`, keptNoAlt.map(tag));
+  if (lost.length) add('warn', `HTML 글자에도 alt 에도 없는 텍스트 레이어 ${lost.length}개 (9절 4항)`, lost.map(tag));
+  if (keptNoAlt.length) add('warn', `이미지에 남겼는데 alt 에 원문이 없는 글자 ${keptNoAlt.length}개 — 검색·AI 가 못 읽음 (4절·8-2 3항)`, keptNoAlt.map(tag));
 
   // 텍스트 레이어가 이미지가 된 곳 — 사유별로
   const keptAll = texts.filter((t) => x.kept.has(t.id));
@@ -409,23 +444,27 @@ function reviewLayers(x: ReviewInput, copy: string): ReviewPass {
     const extra = keptAll.filter((t) => !/섹션 이미지/.test(x.kept.get(t.id)!));
     if (extra.length) add('info', `그 밖에 이미지로 남긴 이유가 따로 있는 글자 ${extra.length}개`, extra.map((t) => `${tag(t)} — ${x.kept.get(t.id)}`));
   } else {
-    // 구조 계획(Claude)이 정한 것 = keepInImage 에서 왔고 프로그램 자동 사유(bakeHint·효과·폰트 등, codegen autoKeep)가 먼저 붙지 않은 것
-    const planWhy = new Map((x.plan.keepInImage ?? []).map((k) => [k.id, k.reason || "계획에서 이미지로"]));
-    const fromPlan = (t: TextInfo) => !t.bakeHint && planWhy.has(t.id) && x.kept.get(t.id) === planWhy.get(t.id);
-    const auto = keptAll.filter((t) => !fromPlan(t));
-    const byPlan = keptAll.filter(fromPlan);
+    const auto = keptAll.filter((t) => !keptByPlan(x, t));
+    const byPlan = keptAll.filter((t) => keptByPlan(x, t));
     if (auto.length) add('info', `규칙 4절 예외로 이미지에 남긴 글자 ${auto.length}개 (뒤틀기·CSS 로 못 옮기는 효과·웹폰트 없음 등)`, auto.map((t) => `${tag(t)} — ${x.kept.get(t.id)}`));
     // 구조 계획이 이미지로 남기라고 한 글자 중 크거나 제목·긴 문장이면 다시 본다 (텍스트는 텍스트로가 원칙)
     const heading = new Set(Object.keys(x.plan.headings ?? {}).map(Number));
-    const doubt = byPlan.filter((t) => heading.has(t.id) || t.size >= 20 || t.text.replace(/\s+/g, '').length >= 20);
+    // 세 글자 이하 번호 라벨(1·01)·기호(…·×)는 크더라도 사진·그림의 일부라 다시 볼 대상이 아니다
+    const label = (t: TextInfo) => squash(t.text).length <= 3 || symbolOnly(t.text);
+    const doubt = byPlan.filter((t) => !label(t) && (heading.has(t.id) || t.size >= 20 || squash(t.text).length >= 20));
     if (doubt.length) add('warn', `구조 계획이 이미지로 남긴 글자 중 제목·큰 글자·긴 문장 ${doubt.length}개 — 텍스트 레이어는 글자로가 원칙, 사유 확인 (4절·8-2 3항)`, doubt.map((t) => `${tag(t)} — ${x.kept.get(t.id)}`));
     const small = byPlan.filter((t) => !doubt.includes(t));
     if (small.length) add('info', `구조 계획이 이미지로 남긴 작은 글자 ${small.length}개 (사진 속 라벨·로고 등)`, small.map((t) => `${tag(t)} — ${x.kept.get(t.id)}`));
     // 이미지가 안 됐어야 할 글자인데 alt 로만 들어간 것 (keep 목록에 없는데 HTML 글자가 아님)
     if (asAlt.length) add('warn', `이미지로 남긴다는 결정 없이 alt 에만 있는 글자 ${asAlt.length}개 — 사진 띠에 구워졌을 수 있음`, asAlt.map(tag));
     // 제목으로 정한 레이어가 이미지가 됨
-    const lostHead = keptAll.filter((t) => heading.has(t.id));
-    if (lostHead.length) add('warn', `제목으로 정한 레이어 ${lostHead.length}개가 이미지가 됨 — 제목 글자가 검색에 덜 읽힘`, lostHead.map(tag));
+    // 제목 태그 안의 이미지(alt 원문)로 나갔으면 검색·AI 가 제목으로 읽는다 → 참고만. 제목 태그 밖이면 확인
+    const headHay = squash(headingSpans(copy).map((h) => h.text).join(' '));
+    const keptHead = keptAll.filter((t) => heading.has(t.id));
+    const inHead = keptHead.filter((t) => has(headHay, t));
+    const lostHead = keptHead.filter((t) => !inHead.includes(t));
+    if (inHead.length) add('info', `제목으로 정한 레이어 ${inHead.length}개는 이미지로 남기고 제목 태그 + alt 원문으로 냈습니다`, inHead.map(tag));
+    if (lostHead.length) add('warn', `제목으로 정한 레이어 ${lostHead.length}개가 제목 태그 밖에서 이미지가 됨 — 제목 글자가 검색에 덜 읽힘`, lostHead.map(tag));
   }
 
   // 위치 대조 (4-1, 9절 3항) — 자동 점검이 잰 값을 다시 요약
@@ -450,7 +489,7 @@ function reviewLayers(x: ReviewInput, copy: string): ReviewPass {
   const unmapped = texts.filter((t) => t.unmappedFont);
   if (unmapped.length && !openmarket) add('info', `웹폰트 표에 없는 폰트 글자 ${unmapped.length}개는 이미지로 (5절)`, [...new Set(unmapped.map((t) => t.font))]);
 
-  if (!f.some((i) => i.level === 'error' || i.level === 'warn')) add('ok', openmarket ? '모든 텍스트 레이어 원문이 이미지 alt·제목 띠에 들어 있음' : '텍스트 레이어가 모두 HTML 글자이거나, 사유가 있는 이미지 + alt 원문');
+  if (clean()) add('ok', openmarket ? '모든 텍스트 레이어 원문이 이미지 alt·제목 띠에 들어 있음' : '텍스트 레이어가 모두 HTML 글자이거나, 사유가 있는 이미지 + alt 원문');
   return {
     ...REVIEW_STEPS[2],
     findings: f,
@@ -461,7 +500,7 @@ const KIND: Record<string, string> = { text: '글자', pixel: '픽셀', smartObj
 
 /** 한 단계만 (화면이 단계마다 안내 문구를 바꾸며 차례로 부른다) */
 export function reviewStep(key: ReviewKey, x: ReviewInput): ReviewPass {
-  const copy = x.html.includes(COPY_START) ? copySection(x.html) : x.html;
+  const copy = copySection(x.html);
   return key === 'rules' ? reviewRules(x, copy) : key === 'seo' ? reviewSeo(x, copy) : reviewLayers(x, copy);
 }
 
@@ -473,14 +512,34 @@ export const passCounts = (p: ReviewPass) => ({
   warn: p.findings.filter((i) => i.level === 'warn').length,
 });
 
-/** 진단 정보·보고에 붙일 글 */
-export function reviewText(passes: ReviewPass[], claude?: { summary: string; passes: Record<ReviewKey, (ReviewFinding & { where?: string })[]> }) {
+/** 재검증 오류 수 (코드 단계 + Claude) — 복사 막기 기준 */
+export const reviewErrors = (passes: ReviewPass[], claude?: Pick<ClaudeReview, 'passes'>) =>
+  passes.reduce((n, p) => n + passCounts(p).err, 0) + Object.values(claude?.passes ?? {}).reduce((n, fs) => n + fs.filter((x) => x.level === 'error').length, 0);
+
+/** 작업 기록에 남길 재검증 요약 (변환 이력 전체의 반복 지적 모으기용, 2026-11-30) — 참고(info)·통과(ok)는 빼고 문구는 120자까지 */
+export function reviewSummary(passes: ReviewPass[], claude?: ClaudeReview) {
+  const line = (key: string, level: ReviewLevel, msg: string) => `${key}|${level}|${msg.slice(0, 120)}`;
+  const items = [
+    ...passes.flatMap((p) => p.findings.filter((f) => f.level === 'error' || f.level === 'warn').map((f) => line(p.key, f.level, f.message))),
+    ...Object.entries(claude?.passes ?? {}).flatMap(([k, fs]) => fs.filter((f) => f.level !== 'ok').map((f) => line(`claude·${k}`, f.level, f.message))),
+  ];
+  return {
+    at: Date.now(),
+    err: items.filter((s) => s.split('|')[1] === 'error').length,
+    warn: items.filter((s) => s.split('|')[1] === 'warn').length,
+    items,
+    ...(claude?.planFix ? { planFix: claude.planFix.slice(0, 600) } : {}),
+  };
+}
+
+/** 재검증 결과를 글로 (보고·기록용) */
+export function reviewText(passes: ReviewPass[], claude?: Pick<ClaudeReview, 'summary' | 'passes'>) {
   return [
     '마크업 재검증 (코드 3단계' + (claude ? ' + Claude 정밀 검토):' : '):'),
     ...passes.flatMap((p, i) => [
       `${i + 1}. ${p.title} — ${p.stats}`,
-      ...p.findings.filter((x) => x.level !== 'ok').map((x) => `   - [${x.level === 'error' ? '오류' : x.level === 'warn' ? '확인' : '참고'}] ${x.message}${x.samples?.length ? ` (${x.samples.slice(0, 3).join(' / ')})` : ''}`),
-      ...(claude?.passes[p.key] ?? []).map((x) => `   - [Claude·${x.level === 'error' ? '오류' : x.level === 'warn' ? '확인' : '참고'}] ${x.message}${x.where ? ` (${x.where})` : ''}`),
+      ...p.findings.filter((x) => x.level !== 'ok').map((x) => `   - [${LEVEL_LABEL[x.level]}] ${x.message}${x.samples?.length ? ` (${x.samples.slice(0, 3).join(' / ')})` : ''}`),
+      ...(claude?.passes[p.key] ?? []).map((x) => `   - [Claude·${LEVEL_LABEL[x.level]}] ${x.message}${x.where ? ` (${x.where})` : ''}`),
     ]),
     ...(claude?.summary ? [`Claude 결론: ${claude.summary}`] : []),
   ].join('\n');
@@ -490,13 +549,9 @@ export function reviewText(passes: ReviewPass[], claude?: { summary: string; pas
 // 코드 3단계는 셀 수 있는 것(태그·속성·포함 여부)을 정확히 본다. Claude 는 판단이 필요한 것(제목 의미·이미지로 남긴 글자가 맞는지·alt 문구·
 // 핵심 사실·읽기 순서·구조화)을 본다. 서버 /review — core/prompt.ts buildReviewMessages. 결과는 같은 세 단계 아래에 「Claude」로 붙인다
 
-/** 뼈대 HTML 상한 — core/validate.ts MAX_REVIEW_MARKUP 과 같게 */
-export const MAX_MARKUP = 400_000;
-
 /** 복사 구간 → Claude 에게 보낼 뼈대: <style>·주석·style·class·크기·로딩 속성을 빼고 이미지 src 는 파일 이름만 */
-export function skeleton(html: string) {
-  const copy = html.includes(COPY_START) ? copySection(html) : html;
-  return stripStyle(copy)
+function skeleton(html: string) {
+  return stripStyle(copySection(html))
     .replace(/\s(style|class|loading|decoding|fetchpriority|width|height|data-[\w-]+)\s*=\s*("[^"]*"|'[^']*')/gi, '')
     .replace(/(\ssrc\s*=\s*")[^"]*\/([^"/]+)"/gi, '$1$2"')
     // 태그 사이 공백은 지우지 않고 하나로 — 줄마다 나눈 글자 사이 줄바꿈까지 지우면 Claude 가 「글자가 붙었다」고 잘못 본다
@@ -511,7 +566,7 @@ export function buildReviewRequest(x: ReviewInput, passes: ReviewPass[]): Review
   return {
     meta: x.meta,
     doc: { fileName: x.summary.fileName, width: x.summary.width, height: x.summary.height },
-    markup: markup.length > MAX_MARKUP ? `${markup.slice(0, MAX_MARKUP - 40)} …(뒤는 길어서 뺐음)` : markup,
+    markup: markup.length > MAX_REVIEW_MARKUP ? `${markup.slice(0, MAX_REVIEW_MARKUP - 40)} …(뒤는 길어서 뺐음)` : markup,
     texts: x.summary.texts
       .filter((t) => t.text.trim())
       .map((t) => ({
@@ -537,6 +592,8 @@ export interface ClaudeReview {
   passes: Record<ReviewKey, ClaudeFinding[]>;
   /** Claude 가 오탐이라고 본 코드 점검 */
   falsePositives: { finding: string; why: string }[];
+  /** 구조 계획으로 고칠 수 있는 문제를 계획 담당에게 보낼 수정 요청 — 있으면 화면이 바로 자동 수정한다 (2026-11-30 사용자: 검토만 말고 고쳐 달라) */
+  planFix?: string;
 }
 
 const LEVELS: ReviewLevel[] = ['error', 'warn', 'info'];
@@ -545,6 +602,7 @@ type RawReview = {
   summary?: unknown;
   passes?: { key?: string; findings?: { level?: string; message?: string; where?: string; fix?: string }[] }[];
   falsePositives?: { finding?: string; why?: string }[];
+  planFix?: unknown;
 };
 
 /** <review>{…}</review> 응답 읽기 — 형식이 틀리면 오류 문구를 던진다 */
@@ -570,6 +628,7 @@ export function parseReviewOutput(text: string): ClaudeReview {
     summary: typeof raw.summary === 'string' ? raw.summary : '',
     passes,
     falsePositives: (raw.falsePositives ?? []).filter((x) => x?.finding).map((x) => ({ finding: String(x.finding), why: String(x.why ?? '') })),
+    ...(typeof raw.planFix === 'string' && raw.planFix.trim() ? { planFix: raw.planFix.trim() } : {}),
   };
 }
 

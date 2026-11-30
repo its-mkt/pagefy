@@ -36,6 +36,8 @@ export interface UploadTarget {
   board?: string;
   /** 게시판 글 연도 폴더 YYYY (target 'board' 일 때 반드시 — 작업 판의 연도) */
   year?: string;
+  /** 테스트용 작업 — 슬러그(게시판은 연도) 위에 _test 폴더 (shared/types.ts imageFolder, 2026-11-30) */
+  test?: boolean;
 }
 
 export interface UploadFile {
@@ -89,6 +91,7 @@ export function checkTarget(cfg: FtpConfig, t: UploadTarget): string | null {
   if (t.target !== undefined && t.target !== 'board') return '올릴 곳 값이 올바르지 않습니다.';
   if (t.target === 'board' && (t.channel === 'openmarket' || !boardIdOk(t.board))) return '게시판 폴더 이름은 영문 소문자·숫자·하이픈만 됩니다.';
   if (t.target === 'board' && !/^20\d{2}$/.test(t.year || '')) return '게시판 연도 폴더 값이 올바르지 않습니다.';
+  if (t.test !== undefined && typeof t.test !== 'boolean') return '테스트 작업 값이 올바르지 않습니다.';
   if (trimSlash(t.publicRoot || '') !== cfg.publicBase)
     return `이미지 공개 주소 루트가 업로드 서버 주소와 다릅니다 (설정: ${String(t.publicRoot).slice(0, 80)} / 서버: ${cfg.publicBase}). 고급 설정의 주소를 서버 주소로 맞춘 뒤 다시 만드세요.`;
   return null;
@@ -97,7 +100,7 @@ export function checkTarget(cfg: FtpConfig, t: UploadTarget): string | null {
 /** 제품 폴더 (루트 아래 경로는 화면의 이미지 주소와 같은 규칙 — shared/types.ts imageFolder) */
 // 게시판 글은 루트를 …/detail 옆 …/post 로 바꾼다 (shared/types.ts rootFor — 화면 이미지 주소와 같은 함수)
 const tg = (t: UploadTarget) => (t.target === 'board' ? 'board' as const : undefined);
-const pathOf = (t: UploadTarget) => imageFolder({ channel: t.channel as Channel, slug: t.slug, market: t.market, target: tg(t), board: t.board, year: t.year });
+const pathOf = (t: UploadTarget) => imageFolder({ channel: t.channel as Channel, slug: t.slug, market: t.market, target: tg(t), board: t.board, year: t.year, test: t.test === true });
 const folderOf = (cfg: FtpConfig, t: UploadTarget) => `${rootFor(cfg.root, tg(t))}/${pathOf(t)}`;
 export const publicUrlOf = (cfg: FtpConfig, t: UploadTarget, file: string) => `${rootFor(cfg.publicBase, tg(t))}/${pathOf(t)}/${file}`;
 

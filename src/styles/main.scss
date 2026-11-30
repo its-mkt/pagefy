@@ -855,60 +855,31 @@ h3 {
   .pre { margin-top: 0.5rem; }
 }
 
-// 저장된 결과 보기 (PSD 원본 없이)
-.saved {
-  scroll-margin-top: 5rem; // 위에 붙은 머리글에 제목이 가리지 않게
-  // 이미지가 서버에 다 있는지 (= 바로 붙여넣어도 되는지)
-  &__status {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: $sp-1 $sp-2;
-    margin: 0 0 $sp-3;
-    padding: $sp-3 $sp-4;
-    background: var(--tile);
-    color: var(--sub);
-    font-size: 0.8125rem;
-    &--ok { @include callout(green); }
-    &--missing { @include callout(red); span { flex-basis: 100%; } .link-btn { margin-left: 0; padding-left: 0; } }
-  }
-  // 머리: 제품명(왼쪽) · 닫기 아이콘(오른쪽)
+// 결과 화면 (#pf-result) — 위에 붙은 머리글에 제목이 가리지 않게
+#pf-result { scroll-margin-top: 5rem; }
+
+// 이 PC 에 PSD 없이 연 저장 작업 (결과 화면 머리 줄, NoPsd.tsx) — 제품명(왼쪽) · PSD 열기·⋯·닫기(오른쪽)
+.nopsd {
   &__head {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
-    gap: $sp-3;
-    .panel__title { margin-bottom: $sp-2; min-width: 0; }
+    gap: $sp-2 $sp-3;
+    margin-bottom: $sp-3;
+    .panel__title { margin-bottom: 0; min-width: 0; }
   }
-  // 상태 배지 한 줄 (이미지 서버 · 공유 폴더 PSD · 고친 내용)
-  &__chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: $sp-2;
-    margin: 0 0 $sp-3;
-    .spinner, .btn__ico { width: 0.75rem; height: 0.75rem; }
-  }
-  // 탭 줄: 왼쪽 미리보기/수정 탭 · 오른쪽 동작(⋯ · HTML 복사) — 아래 선은 줄 전체에
-  // 탭은 아랫선에 붙인다(flex-end) — 가운데 정렬이면 탭(2.5rem)이 동작 칸(2.25rem + 아래 여백)보다 낮아 파란 밑줄이 선 위로 뜬다
-  &__bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: $sp-2 $sp-4;
-    margin: $sp-4 0 $sp-4;
-    box-shadow: inset 0 -1px 0 0 var(--slate-a5);
-    .tabs { margin: 0; box-shadow: none; }
-  }
-  &__acts { display: flex; align-items: center; gap: $sp-2; padding-bottom: $sp-2; margin-left: auto; }
-  &__frame {
-    overflow: auto;
-    max-height: 80vh;
-    border: 1px solid var(--line2);
-    // 상세 HTML 바깥은 연한 체크무늬(투명 표시) — 수정 편집기·에디터 테스트(previewDoc)와 같은 무늬. HTML 이 바탕을 안 칠하는 iframe 은 투명이라 이 무늬가 비친다
-    @include checker;
-    iframe { display: block; width: 100%; border: 0; }
-  }
+  &__acts { display: flex; align-items: center; gap: $sp-2; margin-left: auto; }
+}
+
+// PSD 없이 연 작업의 미리보기 — 저장된 HTML 만 (ResultPanel PlainPreview)
+.preview__plain {
+  overflow: auto;
+  max-height: 80vh;
+  border: 1px solid var(--line2);
+  // 상세 HTML 바깥은 연한 체크무늬(투명 표시) — 수정 편집기·에디터 테스트(previewDoc)와 같은 무늬
+  @include checker;
+  iframe { display: block; width: 100%; border: 0; }
 }
 
 // 변환 내역 표 (#jobs 화면) — Radix Themes Table 느낌: 머리는 옅은 바탕·보조 글자, 줄 사이 옅은 선, 열린 작업 줄은 강조 바탕
@@ -1020,6 +991,20 @@ h3 {
   &__sub { margin: -$sp-2 0 0; color: var(--sub); font-size: 0.8125rem; }
   &__actions { display: flex; justify-content: flex-end; gap: $sp-2; margin-top: $sp-2; }
   .msg { margin: 0; }
+  // 큰 창 — 「에디터 미리보기」(TesterDialog). 화면을 거의 다 덮고, 안의 패널이 여백을 갖는다
+  // translate(-50%) 가운데 맞춤은 창 크기가 홀수 px 이면 소수점 위치가 돼 스크롤바 위아래가 테두리와 1~2px 어긋난다 (2026-11-30 사용자) → 사방 여백으로 정수 위치
+  &--wide {
+    inset: 1.25rem;
+    transform: none;
+    width: auto;
+    max-width: 90rem;
+    height: auto;
+    max-height: none;
+    margin: 0 auto;
+    padding: 0;
+    display: block;
+    > .panel { min-height: 100%; background: transparent; }
+  }
 }
 
 // 변환 내역 기간 (PeriodPicker) — 단추는 선택 상자(.sel) 그대로, 열면 왼쪽 빠른 선택 + 오른쪽 달력

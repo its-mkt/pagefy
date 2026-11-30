@@ -1,6 +1,8 @@
 // 에디터 테스트 (주소 #tester) — HTML 을 고도몰·오픈마켓 상세 에디터에 붙여넣고 저장했을 때의 모양을 미리 본다.
 // 저장 흉내·플랫폼 기준은 src/lib/editorSim.ts (규칙 7-2-1·7-3·7-4 근거). 실제 에디터가 아니므로 첫 등록은 사람이 확인한다
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Dialog } from 'radix-ui';
+import { X } from 'lucide-react';
 import { Button } from './Button';
 import { EDITORS, editorOf, godoWidthNote, isGif, previewDoc, simulate, type EditorId, type EditorProfile, type Evidence, type SimChange } from '../lib/editorSim';
 import { copySection } from '../lib/output';
@@ -84,7 +86,10 @@ export default function TesterPanel({
   onStarted,
   findJobs,
   onPick,
+  onClose,
 }: {
+  /** 모달로 열렸을 때(TesterDialog) 머리 오른쪽 닫기 단추 */
+  onClose?: () => void;
   current?: TesterSource | null;
   start?: TesterSource | null;
   onStarted?: () => void;
@@ -213,6 +218,13 @@ export default function TesterPanel({
           쇼핑몰 미리보기
           <small>붙여넣을 HTML 이 쇼핑몰 상세 에디터에 저장되면 어떻게 바뀌는지 미리 봅니다</small>
         </h2>
+        {onClose && (
+          <Tip content="닫기 (Esc) — 보던 결과 화면으로">
+            <button type="button" className="btn btn--icon" aria-label="닫기" onClick={onClose}>
+              <X className="btn__ico" />
+            </button>
+          </Tip>
+        )}
       </div>
 
       {/* 플랫폼 고르기 (2026-11-25 개편): 고도몰 · 오픈마켓 세그먼트 → 고도몰은 사이트 체크박스(여러 곳), 오픈마켓은 드롭다운. 높이 2rem 맞춤 */}
@@ -644,3 +656,42 @@ function textOnly(html: string) {
   return (t.content.textContent ?? '').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
 }
 
+
+/**
+ * 「에디터 미리보기」 모달 (2026-11-30 사용자) — 결과 화면·저장된 결과에서 페이지를 옮기지 않고 화면을 거의 다 덮는 창으로 연다.
+ * 닫으면(Esc·✕·바깥 클릭) 보던 화면·스크롤 그대로. 안은 쇼핑몰 미리보기 페이지와 같은 TesterPanel (src 로 시작)
+ */
+export function TesterDialog({
+  src,
+  onClose,
+  current,
+  findJobs,
+  onPick,
+}: {
+  /** 열 결과 — null 이면 닫힘 */
+  src: TesterSource | null;
+  onClose: () => void;
+  current?: TesterSource | null;
+  findJobs?: (q: string, offset: number, limit: number) => Promise<{ jobs: Job[]; more: boolean }>;
+  onPick?: (job: Job) => Promise<TesterSource | null>;
+}) {
+  return (
+    <Dialog.Root open={!!src} onOpenChange={(o) => !o && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="dlg__overlay" />
+        <Dialog.Content
+          className="dlg dlg--wide"
+          aria-describedby={undefined}
+          // 첫 단추(닫기 ✕)에 초점이 가면 툴팁이 함께 떠서 — 창 자체에 초점 (Esc 는 그대로)
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            (e.currentTarget as HTMLElement).focus();
+          }}
+        >
+          <Dialog.Title className="sr-only">쇼핑몰 미리보기{src?.product ? ` · ${src.product}` : ''}</Dialog.Title>
+          {src && <TesterPanel start={src} current={current} findJobs={findJobs} onPick={onPick} onClose={onClose} />}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
