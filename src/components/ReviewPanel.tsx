@@ -27,6 +27,11 @@ import {
 } from '../lib/review';
 import type { ReviewRequest, UsageInfo } from '../../shared/types';
 import { readLocal, writeLocal } from '../lib/util';
+import { pairShots, renderHtml, shotRanges } from '../lib/renderShot';
+import { localizeHtml } from '../lib/images';
+import { PRETENDARD_CSS_URL } from '../lib/fontLock';
+import { godoMaxWidth } from '../../shared/width';
+import { marketWidth } from '../../shared/markets';
 import { Button } from './Button';
 import { Fold } from './ui';
 import Elapsed from './Elapsed';
@@ -56,7 +61,7 @@ function writeCache(key: string, v: Cached) {
 function reviewInput(result: Result, loaded: Loaded, html: string): ReviewInput {
   const plan = result.bundle.plan;
   const openmarket = result.meta.channel === 'openmarket';
-  const kept = plan.engine === 'code' ? keepMap(loaded.summary, plan, openmarket) : new Map((plan.bakedTexts ?? []).map((b) => [b.layerId, b.reason]));
+  const kept = plan.engine === 'code' ? keepMap(loaded.summary, plan, openmarket, result.meta.target === 'board') : new Map((plan.bakedTexts ?? []).map((b) => [b.layerId, b.reason]));
   return { html, summary: loaded.summary, plan, meta: result.meta, baseUrl: result.baseUrl, kept, layout: result.layout };
 }
 
@@ -71,6 +76,26 @@ export function codeReviewScore(result: Result, loaded: Loaded): { err: number; 
     },
     { err: 0, warn: 0 },
   );
+}
+
+/**
+ * 화면 대조 이미지 — 결과 미리보기와 같은 문서를 미리보기와 같은 폭으로 찍어 PSD 원본과 구간마다 나란히 (renderShot.ts).
+ * 「수정」에서 고친 복사 구간이면 그 HTML 로 문서를 다시 만든다 (게시판·고도몰은 쇼핑몰 스킨처럼 Pretendard 를 불러 둔다)
+ */
+async function reviewShots(result: Result, loaded: Loaded, html: string) {
+  const W = loaded.summary.width;
+  const width = result.meta.channel === 'openmarket' ? marketWidth(result.meta.market, W) : godoMaxWidth(W, result.meta.target);
+  const doc =
+    html === result.parsed.html
+      ? result.previewHtml
+      : localizeHtml(
+          `<!doctype html><html lang="ko"><head><meta charset="utf-8">${result.meta.channel === 'openmarket' ? '' : `<link rel="stylesheet" href="${PRETENDARD_CSS_URL}">`}</head><body style="margin:0">${copySection(html)}</body></html>`,
+          result.baseUrl,
+          result.images,
+        );
+  const render = await renderHtml(doc, width);
+  const starts = result.bundle.plan.sections.map((s) => s.y0);
+  return pairShots(loaded.composite, W, render, width, shotRanges(loaded.summary.height, starts));
 }
 
 type AiState =
@@ -98,6 +123,8 @@ export default function ReviewPanel({ result, loaded, html, onDone, onBusy, onPl
   const [passes, setPasses] = useState<ReviewPass[]>([]);
   const [round, setRound] = useState(0);
   const [ai, setAi] = useState<AiState>({ s: 'wait' });
+  /** 화면 대조: run = 렌더 찍는 중 · n = 붙인 장수 · fail = 못 찍어 글자 대조만 */
+  const [shot, setShot] = useState<{ s: 'idle' } | { s: 'run' } | { s: 'ok'; n: number } | { s: 'fail'; why: string }>({ s: 'idle' });
   const acRef = useRef<AbortController | null>(null);
   /** 지금 검토하는 요청 (Claude 단추가 쓴다) */
   const reqRef = useRef<{ req: ReviewRequest; key: string } | null>(null);
@@ -137,6 +164,7 @@ export default function ReviewPanel({ result, loaded, html, onDone, onBusy, onPl
       acRef.current?.abort();
       setPasses([]);
       setAi({ s: 'wait' });
+      setShot({ s: 'idle' });
       const input = reviewInput(result, loaded, html);
       const done: ReviewPass[] = [];
       for (let i = 0; i < REVIEW_STEPS.length; i++) {
@@ -159,7 +187,24 @@ export default function ReviewPanel({ result, loaded, html, onDone, onBusy, onPl
       doneRef.current?.(done);
       // 4단계 Claude 정밀 검토 — 선택이 아니라 늘 자동 (사용자 지시 2026-11-27). 같은 마크업은 이 PC 에 기억한 결과를 써서 비용이 두 번 나가지 않는다
       const req = buildReviewRequest(input, done);
-      const key = reviewKey(req);
+      // 화면 대조 (2026-11-30) — 이미 기억한 「화면 대조 포함」 검토가 있으면 찍지 않는다 (몇 초 걸림). 못 찍으면 글자 대조만
+      const shotKey = reviewKey({ ...req, shots: [{ y0: 0, y1: 0, image: '' }] });
+      let key = shotKey;
+      if (!readCache(shotKey)) {
+        setShot({ s: 'run' });
+        try {
+          const shots = await reviewShots(result, loaded, html);
+          if (off) return;
+          if (!shots.length) throw new Error('이미지가 너무 커서 붙이지 못함');
+          req.shots = shots;
+          setShot({ s: 'ok', n: shots.length });
+        } catch (e) {
+          if (off) return;
+          console.warn('[review] 화면 대조 캡처 실패', e);
+          setShot({ s: 'fail', why: (e as Error).message });
+          key = reviewKey(req);
+        }
+      } else setShot({ s: 'ok', n: 0 });
       reqRef.current = { req, key };
       const c = readCache(key);
       if (c) {
@@ -217,6 +262,11 @@ export default function ReviewPanel({ result, loaded, html, onDone, onBusy, onPl
             <span className="spinner" aria-hidden="true" />
             변환된 마크업을 재검증하고 있습니다 — {step! + 1}/4 {REVIEW_STEPS[step!].title}
           </>
+        ) : shot.s === 'run' ? (
+          <>
+            <span className="spinner" aria-hidden="true" />
+            PSD 원본과 나란히 보려고 만든 HTML 화면을 찍고 있습니다 — 4/4 준비
+          </>
         ) : aiBusy ? (
           <>
             <span className="spinner" aria-hidden="true" />
@@ -270,7 +320,11 @@ export default function ReviewPanel({ result, loaded, html, onDone, onBusy, onPl
               {ai.s === 'wait' ? '코드 검토 뒤에' : ai.s === 'run' ? <Elapsed since={ai.startedAt} suffix=' 지남' /> : ai.s === 'error' ? '실패' : `끝${ai.cached ? ' (기억한 결과)' : ''}${ai.usage ? ` · $${ai.usage.costUsd.toFixed(2)}` : ''}`}
             </span>
           </div>
-          <p className="review__scope">제목이 주제를 나타내는지, 이미지로 남긴 글자가 맞는지, alt 문구, 핵심 사실, 읽기 순서처럼 판단이 필요한 것 — 결과는 위 1~3단계에 「Claude」로 붙습니다. 사진은 보지 않습니다</p>
+          <p className="review__scope">
+            제목이 주제를 나타내는지, 이미지로 남긴 글자가 맞는지, alt 문구, 핵심 사실, 읽기 순서처럼 판단이 필요한 것 + <b>화면 대조</b>(PSD 원본과 만든 화면을 나란히 — 넘침·겹침·빠진 그림·줄바꿈 차이) — 결과는 위 1~3단계에 「Claude」로 붙습니다
+            {shot.s === 'ok' && shot.n > 0 && ` · 화면 ${shot.n}장 대조`}
+            {shot.s === 'fail' && ` · 화면을 찍지 못해 글자만 대조 (${shot.why})`}
+          </p>
           {ai.s === 'error' && (
             <div className="review__ask">
               <span className="review__err" role="alert">{ai.message}</span>

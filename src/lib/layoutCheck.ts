@@ -31,8 +31,8 @@ export interface LayoutResult {
 
 const nonSpace = (s: string) => s.replace(/\s+/g, '');
 
-/** 복사 구간에 <style> 이 있으면 고도몰 (오픈마켓은 인라인 스타일만) */
-const isGoodomall = (html: string) => /<style[\s>]/i.test(html);
+/** 복사 구간에 <style> 이 있으면 고도몰 (오픈마켓은 인라인 스타일만). 고도몰 게시판 글은 <style> 없이 인라인만이라 올릴 곳으로 안다 (7-2-2) */
+const isGoodomall = (html: string, target?: GodoTarget) => target === 'board' || /<style[\s>]/i.test(html);
 
 function waitLoad(f: HTMLIFrameElement) {
   return new Promise<void>((res) => {
@@ -111,7 +111,7 @@ export async function checkLayout(html: string, summary: PsdSummary, skip: Reado
   const W = summary.width;
   // 고도몰 상세 영역은 최대 860px (규칙 7-2) → PSD 가 더 넓으면 860px 로 렌더하고 잰 값을 PSD px 로 되돌린다 (k 배)
   // 오픈마켓은 플랫폼 폭으로 줄여 만들었으면 그 폭으로 렌더한다
-  const VW = isGoodomall(html) ? godoMaxWidth(W, target) : Math.min(W, marketW ?? W);
+  const VW = isGoodomall(html, target) ? godoMaxWidth(W, target) : Math.min(W, marketW ?? W);
   const k = W / VW;
   const f = document.createElement('iframe');
   f.setAttribute('sandbox', 'allow-same-origin');
@@ -125,8 +125,9 @@ export async function checkLayout(html: string, summary: PsdSummary, skip: Reado
     const hide = doc.createElement('style');
     hide.textContent = 'html{scrollbar-width:none}html::-webkit-scrollbar{display:none}';
     doc.head.appendChild(hide);
-    const openmarket = !isGoodomall(html);
-    const checkFont = openmarket ? await loadCheckFont(doc) : true;
+    const openmarket = !isGoodomall(html, target);
+    // <style> 이 없는 결과(오픈마켓·고도몰 게시판 인라인)는 글꼴을 직접 못 불러온다 → 대조 화면에서만 Pretendard (게시판은 쇼핑몰 스킨이 Pretendard 를 불러옴, 7-2-2)
+    const checkFont = !/<style[\s>]/i.test(html) ? await loadCheckFont(doc) : true;
     await settle(doc);
 
     const { str, pos } = charMap(doc);

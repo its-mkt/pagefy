@@ -526,6 +526,45 @@
     width: 100%;
     max-width: 320px;
   }
+
+  // 고칠 내용 + 붙인 사진 (2026-11-30) — 끌어다 놓는 동안 테두리로 알린다
+  &__input {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: $sp-2;
+    border-radius: 6px;
+    &.is-drop { outline: 2px dashed var(--indigo-9); outline-offset: 3px; }
+  }
+  &__shots { display: flex; flex-wrap: wrap; align-items: center; gap: $sp-2; }
+  &__shot {
+    position: relative;
+    margin: 0;
+    width: 88px;
+    height: 66px;
+    border: 1px solid var(--line2);
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--card);
+    img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  }
+  &__shot-x {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    cursor: pointer;
+    .btn__ico { width: 12px; height: 12px; }
+  }
+  &__shot-note { font-size: 0.75rem; color: var(--ink2); }
 }
 
 // ---- 다시 변환 (2026-11-27) — 결과 제목 오른쪽 단추 + 확인 창 ----

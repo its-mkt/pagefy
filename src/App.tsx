@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from './components/Button';
 import type { Session } from '@supabase/supabase-js';
-import { GODO_TARGET_LABEL, TEST_FOLDER, boardIdOk, boardLabel, pickBoard, type GenerateMeta, type HealthInfo, type PlanBundle, type PsdSummary, type SectionRequest, type UsageInfo, imageBaseUrl } from '../shared/types';
+import { GODO_TARGET_LABEL, TEST_FOLDER, boardIdOk, boardLabel, pickBoard, type GenerateMeta, type HealthInfo, type PlanBundle, type PsdSummary, type RevisionImage, type SectionRequest, type UsageInfo, imageBaseUrl } from '../shared/types';
 import { AUTH, CLOUD, collect, fetchHealth, isNoResponse, uploadCheck, uploadFiles, uploadTargetFor, uploadRemove, uploadVerify, type UploadedItem, type UploadTarget } from './lib/api';
 import { canUse, fetchRole, supabase, type Role } from './lib/supabase';
 import { bitmapToUrl, cutImages, localizeHtml, type CutImage } from './lib/images';
@@ -1159,7 +1159,7 @@ export default function App() {
     const previewHtml = localizeHtml(html, base, images);
     let layout: LayoutResult | undefined;
     // 코드 생성 방식은 이미지에 일부러 남긴 글자를 대조·누락 검사에서 뺀다 (HTML 에 없는 게 맞음 — 미리보기의 「이미지에 남긴 글자」로 따로 보여 줌)
-    const kept = bundle.plan.engine === 'code' ? new Set(keepMap(L.summary, bundle.plan, m.channel === 'openmarket').keys()) : undefined;
+    const kept = bundle.plan.engine === 'code' ? new Set(keepMap(L.summary, bundle.plan, m.channel === 'openmarket', m.target === 'board').keys()) : undefined;
     pushStatus('PSD 위치 대조 중 (PSD 폭 렌더·모바일 360px)…');
     try {
       layout = await checkLayout(previewHtml, L.summary, kept, marketWidth(m.market, L.summary.width), m.target);
@@ -1180,7 +1180,7 @@ export default function App() {
     const L = loadedRef.current!;
     const plan = planBundle.plan;
     pushStatus('② 마크업 만들기: 글자 폭 재서 자간 보정 → PSD 값으로 글자 배치');
-    const ls = await measureTexts(L.summary, new Set(keepMap(L.summary, plan, m.channel === "openmarket").keys()));
+    const ls = await measureTexts(L.summary, new Set(keepMap(L.summary, plan, m.channel === 'openmarket', m.target === 'board').keys()));
     signal?.throwIfAborted();
     if (ls.error) extraChecks.push({ level: 'warn', message: `${ls.error} — 자간 보정 없이 만들었습니다.` });
     const gen = generateMarkup(m, L.summary, plan, ls.adj, ls.wraps);
@@ -1433,14 +1433,14 @@ export default function App() {
   }
 
   /** 고를 섹션만 다시 만든다 (feedback: 섹션 id → 고칠 내용) */
-  async function revise(feedback: Record<string, string>) {
+  async function revise(feedback: Record<string, string>, images?: RevisionImage[]) {
     if (!result || !loaded) return;
     setAutoFix(null);
     if (jobRef.current && (await busyJobIds()).has(jobRef.current.id)) {
       setRun((r) => ({ ...r, phase: 'error', error: BUSY_MSG }));
       return;
     }
-    if (result.bundle.plan.engine === 'code') return revisePlan(feedback);
+    if (result.bundle.plan.engine === 'code') return revisePlan(feedback, false, images);
     const ac = new AbortController();
     abortRef.current = ac;
     const ids = Object.keys(feedback);
@@ -1493,7 +1493,7 @@ export default function App() {
    *   이전 이미지 미리보기 주소(blob URL)는 결정이 날 때까지 놓지 않도록 cutRef 에서 떼어 둔다.
    *   'review' = 재검증 자동 수정 (나빠지지 않았으면 반영 — runReviewFix)
    */
-  async function revisePlan(request: Record<string, string> | string, autoFix: boolean | 'review' = false) {
+  async function revisePlan(request: Record<string, string> | string, autoFix: boolean | 'review' = false, images?: RevisionImage[]) {
     if (!result || !loaded || !workerRef.current) return;
     const before = result;
     const prevCut = autoFix ? cutRef.current : null;
@@ -1511,7 +1511,7 @@ export default function App() {
           : ids.map((id) => `- 섹션 ${id} ${result.sections.find((s) => s.id === id)?.name ?? ''}: ${request[id]}`).join('\n');
     }
     const t0 = Date.now();
-    setRun((r) => ({ ...r, phase: 'running', error: undefined, startedAt: t0, planMs: undefined, endedAt: undefined, planChars: 0, sections: [], status: [...r.status, `수정 요청 → 구조 계획 다시 받기: ${text.slice(0, 80)}`] }));
+    setRun((r) => ({ ...r, phase: 'running', error: undefined, startedAt: t0, planMs: undefined, endedAt: undefined, planChars: 0, sections: [], status: [...r.status, `수정 요청 → 구조 계획 다시 받기: ${text.slice(0, 80)}${images?.length ? ` (사진 ${images.length}장)` : ""}`] }));
     const release = jobRef.current ? holdLock(jobRef.current.id) : () => {};
     updateJob({ state: 'running', error: undefined });
     try {
@@ -1520,7 +1520,7 @@ export default function App() {
       const out = await charged(
         collect(
           'plan',
-          { meta: result.meta, summary: L0.summary, tiles, extra: settings.extra, revision: { previous: result.planRaw, feedback: text } },
+          { meta: result.meta, summary: L0.summary, tiles, extra: settings.extra, revision: { previous: result.planRaw, feedback: text, ...(images?.length ? { images } : {}) } },
           {
             status: (msg) => pushStatus(`① ${msg}`),
             thinking: (t) => setRun((r) => ({ ...r, thinking: (r.thinking + t).slice(-4000) })),
@@ -1538,7 +1538,7 @@ export default function App() {
       ac.signal.throwIfAborted();
       if (autoFix) {
         // 이미지에 남긴 글자 수 (finalize 의 대조 제외 목록과 같은 기준)
-        const kept = (r: Result) => keepMap(L0.summary, r.bundle.plan, r.meta.channel === 'openmarket').size;
+        const kept = (r: Result) => keepMap(L0.summary, r.bundle.plan, r.meta.channel === 'openmarket', r.meta.target === 'board').size;
         const a = fixScore(next.checks, next.layout, kept(next));
         const b = fixScore(before.checks, before.layout, kept(before));
         // 재검증 자동 수정은 Claude 가 판단한 문제(제목 의미·이미지 사유 등)라 점검 숫자로는 안 줄 수 있다 →

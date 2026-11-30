@@ -73,6 +73,23 @@ describe('reviewMarkup', () => {
     expect(find(gm, 'rules', /max-width — ESM/)?.level).toBe('error');
     expect(find(gm, 'rules', /3배 넘는/)?.level).toBe('error');
   });
+
+  it('인라인 방식(게시판·오픈마켓): style 따옴표 깨짐은 오류, 게시판 웹폰트 불러오기는 확인 (규칙 7-1 표)', () => {
+    const s = summary([text(1, '제목')]);
+    const base = 'https://img.example.com/post/itket/event/2026/zgx';
+    const img = `<img src="${base}/s00_bg-main.jpg" alt="제목" width="860" height="1200">`;
+    const board = { ...godoMeta, target: 'board' as const, board: 'event' };
+    const broken = `<div class="dp-zgx" style="font-family:"Noto Sans",sans-serif"><h2>제목</h2>${img}</div>`;
+    const b1 = reviewMarkup({ html: broken, summary: s, plan: plan(), meta: board, baseUrl: base, kept: new Map() });
+    expect(find(b1, 'rules', /따옴표 깨짐/)?.level).toBe('error');
+    const font = `<link rel="stylesheet" href="https://cdn.example.com/p.css"><div class="dp-zgx" style="font-family:'Pretendard',sans-serif"><h2>제목</h2>${img}</div>`;
+    const b2 = reviewMarkup({ html: font, summary: s, plan: plan(), meta: board, baseUrl: base, kept: new Map() });
+    expect(find(b2, 'rules', /웹폰트 불러오기/)?.level).toBe('warn');
+    expect(find(b2, 'rules', /따옴표 깨짐/)).toBeUndefined();
+    // 고도몰 상품 상세는 인라인 방식이 아니라 따옴표 점검을 하지 않는다
+    const d = reviewMarkup({ html: wrap(`<h2 style="font-family:"x"">제목</h2>`), summary: s, plan: plan(), meta: godoMeta, baseUrl: BASE, kept: new Map() });
+    expect(find(d, 'rules', /따옴표 깨짐/)).toBeUndefined();
+  });
 });
 
 describe('Claude 정밀 검토 요청·응답', () => {

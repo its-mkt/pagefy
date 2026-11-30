@@ -212,10 +212,21 @@ function reviewRules(x: ReviewInput, copy: string): ReviewPass {
   if (other.length) add('warn', `이 작업의 이미지 폴더(${x.baseUrl}/) 밖 이미지 ${other.length}개`, other.map((i) => i.src));
   if (bgUrls.some((u) => !/^https:\/\//i.test(u))) add('error', 'CSS 배경 이미지에 https 가 아닌 주소가 있음', bgUrls.filter((u) => !/^https:\/\//i.test(u)));
 
+  // 인라인 방식(게시판·오픈마켓): style 값 안에 큰따옴표가 들어가 속성이 깨지면 쇼핑몰 필터가 걸러 내고 HTML 이 글자로 보인다 (규칙 7-1 표, 2026-11-30)
+  if (openmarket || x.meta.target === 'board') {
+    const broken = [...body.matchAll(/\sstyle\s*=\s*"[^"]*"(?=[^\s>/])/gi)].map((m) => m[0].slice(0, 80));
+    if (broken.length) add('error', `인라인 style 따옴표 깨짐 ${broken.length}곳 — style 값 안의 따옴표는 작은따옴표만 (7-1 표)`, broken);
+  }
+
   if (!openmarket) {
     // 7-2 고도몰
     const prefix = x.plan.prefix;
-    if (!/<style[\s>]/i.test(copy)) add('error', '고도몰인데 <style> 이 없음 — 7-2: <style> + 고유 접두사 class');
+    // 게시판 글은 반대로 <style> 이 있으면 안 된다 — 저장할 때 지워지고 CSS 가 글자로 보임 (7-2-2, 인라인 방식)
+    if (x.meta.target === 'board') {
+      if (/<style[\s>]/i.test(copy)) add('error', '게시판 글에 <style> 이 있음 — 고도몰 게시판은 저장할 때 <style> 을 지우고 CSS 를 글자로 남김. 인라인 style 만 (7-2-2)');
+      // 웹폰트는 게시판 스킨이 Pretendard 를 불러오므로 넣지 않는다 (7-1 표). <link> 는 남아도 본문 안이라 효과가 보장되지 않는다
+      if (/<link[\s>]|@import|@font-face/i.test(copy)) add('warn', '게시판 글에 웹폰트 불러오기(<link>·@import·@font-face) — 게시판은 넣지 않음, 스킨이 Pretendard 를 불러옴 (7-1 표)');
+    } else if (!/<style[\s>]/i.test(copy)) add('error', '고도몰인데 <style> 이 없음 — 7-2: <style> + 고유 접두사 class');
     const classes = [...body.matchAll(/\sclass\s*=\s*"([^"]*)"/gi)].flatMap((m) => m[1].split(/\s+/)).filter(Boolean);
     const foreign = [...new Set(classes.filter((c) => prefix && !c.startsWith(prefix)))];
     if (foreign.length) add('warn', `접두사(${prefix})로 시작하지 않는 class ${foreign.length}종 — 스킨 class 와 겹칠 수 있음 (7-2)`, foreign);
@@ -617,11 +628,13 @@ export function parseReviewOutput(text: string): ClaudeReview {
   }
   const passes: ClaudeReview['passes'] = { rules: [], seo: [], layers: [] };
   for (const p of raw.passes ?? []) {
-    if (!p?.key || !(p.key in passes)) continue;
+    // 화면 대조(visual)는 「PSD 레이어 대응」 단계 아래 「화면」으로 붙인다 (PSD 와 같게 보이는지 = PSD 대응)
+    const visual = p?.key === 'visual';
+    if (!p?.key || (!visual && !(p.key in passes))) continue;
     for (const f of p.findings ?? []) {
       if (!f?.message) continue;
       const level = (LEVELS as string[]).includes(f.level ?? '') ? (f.level as ReviewLevel) : 'info';
-      passes[p.key as ReviewKey].push({ level, message: String(f.message), where: f.where ? String(f.where) : undefined, fix: f.fix ? String(f.fix) : undefined });
+      passes[visual ? 'layers' : (p.key as ReviewKey)].push({ level, message: `${visual ? '화면 대조: ' : ''}${String(f.message)}`, where: f.where ? String(f.where) : undefined, fix: f.fix ? String(f.fix) : undefined });
     }
   }
   return {
@@ -635,7 +648,8 @@ export function parseReviewOutput(text: string): ClaudeReview {
 /** 같은 마크업을 다시 열 때 비용 없이 보이도록 기억하는 열쇠 (채널·마크업·텍스트 레이어로 만든 짧은 해시) */
 export function reviewKey(req: ReviewRequest) {
   // 올릴 곳(상품 상세·게시판)이 다르면 같은 뼈대라도 기준이 달라 따로 기억한다
-  const src = [req.meta.channel, req.meta.market ?? '', req.meta.target ?? '', req.meta.board ?? '', req.markup, JSON.stringify(req.texts)].join('|');
+  // 화면 대조를 붙인 검토는 따로 기억한다 (붙이기 전에 기억한 글자 대조만의 검토를 다시 쓰지 않게)
+  const src = [req.meta.channel, req.meta.market ?? '', req.meta.target ?? '', req.meta.board ?? '', req.markup, JSON.stringify(req.texts), req.shots?.length ? 'screens2' : ''].join('|'); // screens2: 캡처 폭(스크롤바) 고침 — 그 전 화면 대조는 아래가 잘려 찍혔다
   let h1 = 0x811c9dc5;
   let h2 = 0;
   for (let i = 0; i < src.length; i++) {

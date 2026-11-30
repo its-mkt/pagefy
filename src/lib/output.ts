@@ -200,7 +200,7 @@ export function checkOutput(out: ParsedOutput, summary: PsdSummary, baseUrl: str
       // 코드 생성 방식의 kind 'txt' 는 글자 모양으로만 칠하는 배경(background-clip:text)이라 겹치는 게 맞다
       if (im.source === 'composite' && !(plan.engine === 'code' && im.kind === 'txt')) {
         const hit = summary.texts.filter((t) => !(t.b[3] <= im.y0 || t.b[1] >= im.y1 || t.b[2] <= im.x0 || t.b[0] >= im.x1));
-        const baked = new Set([...(plan.bakedTexts || []).map((b) => b.layerId), ...(plan.engine === 'code' ? keepMap(summary, plan, !/<style/i.test(html)).keys() : [])]);
+        const baked = new Set([...(plan.bakedTexts || []).map((b) => b.layerId), ...(plan.engine === 'code' ? keepMap(summary, plan, !/<style/i.test(html) && target !== 'board', target === 'board').keys() : [])]);
         const live = hit.filter((t) => !baked.has(t.id));
         if (live.length) add('warn', `${im.file}: 글자 포함 원본 합성인데 HTML 글자 ${live.length}개와 영역이 겹침 → 글자가 두 번 보일 수 있음 (${live.slice(0, 3).map((t) => t.lines[0]).join(' / ')})`, 'plan');
       }
@@ -238,7 +238,10 @@ export function checkOutput(out: ParsedOutput, summary: PsdSummary, baseUrl: str
     // 7-5 모바일 = 이미지처럼 비율 축소만 (화면 폭에 따른 재배치·최소 글자 크기 금지)
     if (/@media\b[^{]*\b(max|min)-width|@container\b/i.test(copy)) add('warn', '@media 폭 조건·@container 규칙 사용 — 7-5: 휴대폰에서도 비율 축소만 (재배치·글자 크기 변경 금지)');
     if (/max\(\s*\d+(\.\d+)?px\s*,\s*calc\(/i.test(copy)) add('warn', 'max(…px, calc(…)) 최소 글자 크기 — 7-5: 글자만 커지면 배경과 어긋나므로 쓰지 않음');
-    const goodomall = /<style[\s>]/i.test(copy);
+    // 게시판 글은 <style> 없이 인라인만 (7-2-2) — 고도몰 게시판 서버가 <style> 을 지우고 CSS 를 글자로 남긴다
+    const board = target === 'board';
+    const goodomall = board || /<style[\s>]/i.test(copy);
+    if (board && /<style[\s>]/i.test(copy)) add('error', '게시판 글에 <style> 이 있음 — 고도몰 게시판은 저장할 때 <style> 을 지우고 CSS 를 글자로 남김. 인라인 style 만 (7-2-2)');
     if (goodomall) {
       // 7-2: 고도몰 상세 영역은 최대 860px → 최상위 max-width 는 min(PSD 폭, 860)px
       const cap = godoCap(target); // 상품 상세 860 · 게시판 980 (7-2-2)
@@ -257,7 +260,7 @@ export function checkOutput(out: ParsedOutput, summary: PsdSummary, baseUrl: str
       const h3 = (copy.match(/<h3[\s>]/gi) || []).length;
       if (h3 && target !== 'board') add('error', `복사 구간에 <h3> ${h3}개 — 아이티켓 스킨이 상세 영역 h3 를 숨김 (7-2-1). 소제목은 <p role="heading" aria-level="3">`);
       // 5절 9항 폰트 고정 — 조각에 없는 글자는 대체 폰트로 그려진다
-      for (const m of fontFaces(pretendardChars(summary)).missing) add('warn', `폰트 조각에 없는 글자 (굵기 ${m.weight}): ${m.chars.slice(0, 20)} → 'Pretendard' 대체로 표시 (5절 9항)`);
+      if (!board) for (const m of fontFaces(pretendardChars(summary)).missing) add('warn', `폰트 조각에 없는 글자 (굵기 ${m.weight}): ${m.chars.slice(0, 20)} → 'Pretendard' 대체로 표시 (5절 9항)`);
     }
     // 텍스트 누락 검사 (9절 4항): 보이는 텍스트 레이어 첫 줄이 HTML 글자나 alt 에 있는지
     const plain = copy.replace(/<br\s*\/?>/gi, '\n').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');

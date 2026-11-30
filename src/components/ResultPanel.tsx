@@ -18,7 +18,9 @@ import { IMAGE_MAX_BYTES } from '../lib/imageLimits';
 import { CHANNEL_DIR, SHARED_ROOT, canSaveToFolder, saveZipToShared, getSharedRoot, planSave, rememberedRootName, safeFolderName, saveToShared, type SaveResult } from '../lib/sharedFolder';
 import { CheckField, Fold, Seg, Tip, TipWrap } from './ui';
 import Elapsed from './Elapsed';
-import { Check as CheckMark, ChevronRight, Eye, RefreshCw, RotateCw, Undo2 } from 'lucide-react';
+import { Check as CheckMark, ChevronRight, Eye, ImagePlus, RefreshCw, RotateCw, Undo2, X } from 'lucide-react';
+import { addShots, type Shot } from '../lib/revisionImages';
+import { REVISION_IMAGE_MAX, type RevisionImage } from '../../shared/types';
 import { copyText, useCopy } from '../lib/clipboard';
 import { ago, fmtDur, secMs } from '../lib/time';
 import ReconvertDialog from './ReconvertDialog';
@@ -36,8 +38,8 @@ interface Props {
   /** PSD 없이 연 저장 작업 (2026-11-30 — 따로 있던 「저장된 결과」 화면을 결과 화면으로 합침) */
   noPsd?: NoPsdInfo;
   revisionCount: number;
-  /** 섹션 id → 고칠 내용 */
-  onRevise: (feedback: Record<string, string>) => void;
+  /** 섹션 id → 고칠 내용 (+ 붙인 사진 — 코드 생성 방식만, 2026-11-30) */
+  onRevise: (feedback: Record<string, string>, images?: RevisionImage[]) => void;
   onCancel: () => void;
   /** 중단된 작업의 남은 섹션 만들기 */
   onResume?: () => void;
@@ -166,6 +168,30 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
   const dirty = draft !== null;
   const [feedback, setFeedback] = useState('');
   const [target, setTarget] = useState('all');
+  // 수정 요청에 붙인 사진 (결과 미리보기·쇼핑몰 캡처 — 붙여넣기·끌어다 놓기·사진 추가, 2026-11-30)
+  const [shots, setShots] = useState<Shot[]>([]);
+  const [shotNote, setShotNote] = useState('');
+  const [shotBusy, setShotBusy] = useState(false);
+  const [dropOver, setDropOver] = useState(false);
+  const shotInput = useRef<HTMLInputElement>(null);
+  const shotsRef = useRef(shots);
+  shotsRef.current = shots;
+  // 화면을 떠날 때 미리보기 주소를 놓는다
+  useEffect(() => () => shotsRef.current.forEach((s) => URL.revokeObjectURL(s.url)), []);
+  const takeFiles = async (files: File[]) => {
+    if (!files.length) return;
+    setShotBusy(true);
+    const r = await addShots(shotsRef.current, files);
+    setShots(r.shots);
+    setShotNote(r.note);
+    setShotBusy(false);
+  };
+  const dropShot = (id: string) =>
+    setShots((list) => {
+      const s = list.find((x) => x.id === id);
+      if (s) URL.revokeObjectURL(s.url);
+      return list.filter((x) => x.id !== id);
+    });
   const [copied, copy, copyLater] = useCopy();
   const [zipping, setZipping] = useState(false);
   const [zipError, setZipError] = useState<string | null>(null);
@@ -771,14 +797,52 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
               onChange={setTarget}
               options={[{ value: 'all', label: '모든 섹션' }, ...result.sections.map((s) => ({ value: s.id, label: `${s.id} ${s.name}` }))]}
             />
-            <textarea rows={3} value={feedback} onChange={(e) => setFeedback(e.target.value)} placeholder={codeEngine ? "구조를 고칠 내용을 적어 주세요. 위치·크기·자간은 PSD 값으로 자동 계산됩니다. 예) 메인 제목은 이미지로 남겨 줘 / 두 번째 제품 사진을 사진 영역(img)으로 빼 줘 / \"주요 사양\"을 대제목으로" : "고칠 내용을 적고 섹션을 고르면 그 섹션만 다시 만듭니다. 예) 제목 줄바꿈이 PSD와 달라요 / 스펙 영역을 <table>로 바꿔 줘"} />
+            {/* 코드 생성 방식은 캡처 사진을 붙일 수 있다 — 붙여넣기(Ctrl+V)·끌어다 놓기·사진 추가 (2026-11-30) */}
+            <div
+              className={`revise__input${dropOver ? ' is-drop' : ''}`}
+              onDragOver={codeEngine ? (e) => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); setDropOver(true); } } : undefined}
+              onDragLeave={codeEngine ? () => setDropOver(false) : undefined}
+              onDrop={codeEngine ? (e) => { e.preventDefault(); setDropOver(false); void takeFiles([...e.dataTransfer.files]); } : undefined}
+            >
+              <textarea
+                rows={3}
+                value={feedback}
+                onChange={(e) => setFeedback(e.target.value)}
+                onPaste={codeEngine ? (e) => { const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); void takeFiles(files); } } : undefined}
+                placeholder={codeEngine ? "고칠 구조를 적어 주세요 (캡처는 Ctrl+V·끌어다 놓기). 예) 메인 제목은 이미지로 / 두 번째 제품 사진은 img 로 / \"주요 사양\"을 대제목으로" : "고칠 내용을 적고 섹션을 고르면 그 섹션만 다시 만듭니다. 예) 제목 줄바꿈이 PSD와 달라요 / 스펙 영역을 <table>로 바꿔 줘"}
+              />
+              {codeEngine && (
+                <div className="revise__shots">
+                  {shots.map((s, i) => (
+                    <figure key={s.id} className="revise__shot">
+                      <img src={s.url} alt={`붙인 사진 ${i + 1}: ${s.name}`} />
+                      <button type="button" className="revise__shot-x" aria-label={`붙인 사진 ${i + 1} 빼기`} onClick={() => dropShot(s.id)}>
+                        <X className="btn__ico" />
+                      </button>
+                    </figure>
+                  ))}
+                  {shots.length < REVISION_IMAGE_MAX && (
+                    <Button size="sm" disabled={shotBusy} onClick={() => shotInput.current?.click()}>
+                      <ImagePlus className="btn__ico" />
+                      {shotBusy ? '사진 줄이는 중…' : `사진 추가 (${shots.length}/${REVISION_IMAGE_MAX})`}
+                    </Button>
+                  )}
+                  <input ref={shotInput} type="file" accept="image/*" multiple hidden onChange={(e) => { void takeFiles([...(e.target.files ?? [])]); e.target.value = ''; }} />
+                  {shotNote && <span className="revise__shot-note" role="status">{shotNote}</span>}
+                </div>
+              )}
+            </div>
             <button
               className={`btn ${feedback.trim() ? "btn--primary" : ""}`}
-              disabled={!feedback.trim()}
+              disabled={!feedback.trim() || shotBusy}
               onClick={() => {
                 const ids = target === 'all' ? result.sections.map((s) => s.id) : [target];
-                onRevise(Object.fromEntries(ids.map((id) => [id, feedback.trim()])));
+                const images = codeEngine && shots.length ? shots.map((s) => ({ data: s.data, name: s.name })) : undefined;
+                onRevise(Object.fromEntries(ids.map((id) => [id, feedback.trim()])), images);
                 setFeedback('');
+                shots.forEach((s) => URL.revokeObjectURL(s.url));
+                setShots([]);
+                setShotNote('');
               }}
             >
               수정 요청
@@ -807,7 +871,7 @@ function textSplit(result: Result, loaded: Loaded) {
   const usable = loaded.summary.texts.filter((t) => t.text.trim() && t.b[2] > t.b[0]);
   const keep =
     result.bundle.plan.engine === 'code'
-      ? keepMap(loaded.summary, result.bundle.plan, result.meta.channel === 'openmarket')
+      ? keepMap(loaded.summary, result.bundle.plan, result.meta.channel === 'openmarket', result.meta.target === 'board')
       : new Map(usable.filter((t) => t.bakeHint).map((t) => [t.id, t.bakeHint!] as const));
   const kept = usable.filter((t) => keep.has(t.id)).map((t) => ({ t, reason: keep.get(t.id)! }));
   return { real: usable.length - kept.length, kept };

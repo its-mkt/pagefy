@@ -34,19 +34,19 @@ export const MARKETS: Record<Market, MarketSpec> = {
   coupang: {
     label: '쿠팡',
     width: 780,
-    note: '상세 폭 780px (업계 기준). 저장할 때 이미지를 쿠팡 서버로 복사 — 나중에 이미지를 바꿔도 반영 안 됨. GIF 는 jpg 로 바뀜',
+    note: '상세 폭 780px [공식 — 로켓그로스 가이드]. HTML 블록은 상세 칸 전체로 퍼져 바깥을 780px 로 묶음. <style> 은 지워지고 쿠팡 CSS 가 글자 16px·표·목록 모양을 덮어씀 [소스]. 저장할 때 이미지를 쿠팡 서버로 복사 — 나중에 이미지를 바꿔도 반영 안 됨',
     verified: false,
   },
   st11: {
     label: '11번가',
     width: null,
-    note: '공식 PC 폭 없음 (보통 800~831px) — PSD 폭 그대로. 11번가 밖 링크는 자동 삭제',
+    note: '공식 PC 폭 없음 (상세 CSS 880px [소스]) — PSD 폭 그대로. 모바일 CSS 가 폭을 width:auto·100% 로 덮어씀 [소스]. 11번가 밖 링크는 자동 삭제, alt 필수',
     verified: false,
   },
   gmarket: {
     label: 'G마켓',
     width: 860,
-    note: '상세 폭 860px [공식] (옥션은 980px). iframe·script·max-width 사용 불가 [공식] → max-width 없이 만듦. 이미지는 https, 1장 1000KB 이하 권장, 세로가 가로의 3배를 넘지 않게 나눔(업로드 규칙을 안전하게 따름)',
+    note: '상세 폭 860px [공식] (옥션은 FAQ 980px, 지금 실측 860px). iframe·script·max-width 사용 불가 [공식] → max-width 없이 만듦. 이미지는 https, 1장 1000KB 이하 권장, 세로가 가로의 3배를 넘지 않게 나눔(업로드 규칙을 안전하게 따름)',
     verified: true,
     rules: { noMaxWidth: true, maxImgRatio: 3 },
   },
