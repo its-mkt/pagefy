@@ -12,6 +12,7 @@ import GodoCheckBox from './GodoCheckBox';
 import { SeEditBox } from './SeEditor';
 import { imageKind, imageUse } from '../lib/imageUse';
 import { editorIdOf, editorOf } from '../lib/editorSim';
+import { marketSafeHtml, type MarketSafeResult } from '../lib/marketSafe';
 import Select from './Select';
 import { buildZip, download, fmtBytes } from '../lib/util';
 import { IMAGE_MAX_BYTES } from '../lib/imageLimits';
@@ -163,6 +164,8 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
   // 버리기·되돌리기 때 편집 화면을 새로 그리게 (SeEditBox resetKey)
   const [editKey, setEditKey] = useState(0);
   const dropDraft = () => (setDraft(null), setEditKey((k) => k + 1));
+  // 결과가 새로 만들어지면 편집 칸·되돌리기 기록도 새로 (지난 결과로 되돌아가지 않게)
+  useEffect(() => setEditKey((k) => k + 1), [result]);
   const original = result ? copySection(result.parsed.html) : '';
   const edited = savedEdit;
   const dirty = draft !== null;
@@ -243,6 +246,11 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
     setCopyAck(false);
   }, [result, savedEdit]);
   const openmarket = result?.meta.channel === 'openmarket';
+  /** 오픈마켓: 붙여넣은 뒤 에디터가 바꾸지 않을 값으로 정리 (src/lib/marketSafe.ts, 2026-11-30) — 고도몰은 그대로 */
+  const safeFor = (h: string): MarketSafeResult => (openmarket && result ? marketSafeHtml(h, editorOf(editorIdOf(result.meta))) : { html: h, changes: [] });
+  /** 마지막 저장 때 정리한 것 (저장 막대 아래 안내) */
+  const [safeNote, setSafeNote] = useState<MarketSafeResult['changes']>([]);
+  useEffect(() => setSafeNote([]), [result]);
   /** 이미지 서버 자동 업로드를 쓸 수 있음 (서버에 접속 정보가 있을 때만 App 이 넘겨준다) */
   const autoUpload = !!(upload && onUpload);
   const upBusy = !!upload && (upload.phase === 'checking' || upload.phase === 'uploading' || upload.phase === 'verifying' || upload.phase === 'removing');
@@ -258,7 +266,7 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
   const copyHtml = (confirmOverwrite = false) => {
     if (!result) return;
     if (dirty) return; // 저장하지 않은 고침이 있으면 복사하지 않는다 (단추도 막혀 있음)
-    const html = edited ?? copySection(result.parsed.html);
+    const html = safeFor(edited ?? copySection(result.parsed.html)).html;
     // PSD 없이 연 작업: 이미지는 이미 서버에 있는지 확인했다 (잘라 둔 이미지·업로드 없음)
     if (noPsd) return copy('html', html);
     // HTML 이 가리키는 이미지가 결과에 다 있는지 (자르기에 실패한 이미지가 있으면 붙여넣은 페이지에 빈칸이 생긴다)
@@ -712,13 +720,19 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
             <div className="fixit">
               <p className="hint fixit__note">
                 복사하기 전에 글자를 고치거나 글꼴·크기·정렬·링크를 손볼 수 있습니다. 「저장」해야 「HTML 복사」에 들어가고 작업에도 남습니다. 다시 만들기·수정 요청으로 결과가 새로 만들어지면 저장한 고침은 사라집니다.
+                {openmarket && ' 오픈마켓은 저장·복사할 때 그 플랫폼 에디터가 바꾸거나 지우는 값(pt 크기·rgb 색·허용 안 되는 링크 등)을 미리 안 바뀌는 값으로 정리합니다.'}
               </p>
               {/* 저장 막대 — 지금 상태를 말로 보여 주고, 저장·되돌리기·원래대로 */}
               <div className={`fixit__bar${dirty ? ' is-dirty' : ''}`} role="status">
                 <span className="fixit__state">{dirty ? '저장하지 않은 고침이 있습니다' : edited !== null ? '저장한 고침이 복사에 쓰입니다' : '고친 내용 없음 — 만든 결과 그대로 복사합니다'}</span>
                 {dirty && (
                   <>
-                    <Button type="button" size="sm" variant="primary" disabled={!onSaveEdit} onClick={() => (onSaveEdit?.(draft === original ? null : draft), setDraft(null))}>
+                    <Button type="button" size="sm" variant="primary" disabled={!onSaveEdit} onClick={() => {
+                        const s = safeFor(draft ?? '');
+                        onSaveEdit?.(s.html === original ? null : s.html);
+                        setSafeNote(s.changes);
+                        setDraft(null);
+                      }}>
                       저장
                     </Button>
                     <Button type="button" size="sm" onClick={dropDraft}>
@@ -727,11 +741,16 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
                   </>
                 )}
                 {!dirty && edited !== null && (
-                  <Button type="button" size="sm" onClick={() => (onSaveEdit?.(null), dropDraft())}>
+                  <Button type="button" size="sm" onClick={() => (onSaveEdit?.(null), setSafeNote([]), dropDraft())}>
                     원래 결과로 되돌리기
                   </Button>
                 )}
               </div>
+              {openmarket && safeNote.length > 0 && (
+                <p className="hint fixit__note" role="status">
+                  오픈마켓 에디터에서 바뀌지 않게 저장할 때 정리했습니다: {safeNote.map((c) => `${c.what} ${c.count}곳`).join(' · ')}
+                </p>
+              )}
               <SeEditBox
                 title="복사 전에 수정"
                 resetKey={editKey}
