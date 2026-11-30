@@ -36,6 +36,13 @@ describe('이미지 제목·h2 대체·alt 잃음 방지', () => {
     for (const s of om.sections) expect(/<h2/.test(s.html) || /aria-label=/.test(s.html.split('\n')[0])).toBe(true);
   });
 
+  it('오픈마켓: CSS 함수·변수·겹치기 없이 px·% 인라인만, 최상위는 폭·가운데만', () => {
+    const om = generateMarkup({ ...meta, channel: 'openmarket' as GenerateMeta['channel'], market: 'coupang' }, summary, plan);
+    const all = om.sections.map((s) => s.html).join('\n') + (om.bundle.plan.wrapperStyle ?? '');
+    expect(all).not.toMatch(/calc\(|var\(|min\(|cqw|--u|position:absolute|font-family/);
+    expect(om.warnings.find((w) => /규칙 확인/.test(w.message))?.level).toBe('ok');
+  });
+
   it('이미지에 남긴 제목은 h2 로 감싸고 섹션과 연결한다', () => {
     expect(s00).toContain('aria-labelledby="dp-hk-s00"');
     expect(s00).toMatch(/<h2 id="dp-hk-s00"[^>]*><img [^>]*alt="올플래시 패키지 특별전"/);

@@ -174,5 +174,19 @@ export async function measureTexts(summary: PsdSummary, skip: Set<number>): Prom
     if (Math.abs(em) > MAX_ADJ) continue;
     adj[t.id] = Math.round(em * 10000) / 10000;
   }
+  // 글자 상자 안 공백 자리 아이콘: 줄 첫 글자부터 그 공백 칸 앞까지의 글자 폭 — codegen 이 아이콘을 그 칸 안 같은 자리에 넣는다 (2026-11-30)
+  for (const ic of summary.inlineIcons ?? []) {
+    const t = live.find((x) => x.id === ic.host);
+    if (!t) continue;
+    const cs = charStyles(t);
+    let start = 0;
+    for (let line = 0; line < ic.line && start < cs.length; start++) {
+      const ch = cs[start].ch;
+      if (ch === '\r' && cs[start + 1]?.ch === '\n') start++;
+      if (ch === '\r' || ch === '\n' || ch === '\u0003') line++;
+    }
+    if (start + ic.at > cs.length) continue;
+    ic.prefix = Math.round((advance(ctx, cs, start, start + ic.at, !!t.caps) + (adj[t.id] ?? 0) * t.size * ic.at) * 10) / 10;
+  }
   return { adj, wraps };
 }

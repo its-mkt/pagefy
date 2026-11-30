@@ -125,6 +125,7 @@ const OPENMARKET_TASK = `
   검색 최적화 항목에는 "글자는 이미지 alt 와 제목 띠(<h2>/<h3>)로만 전달된다"고 적는다.
 </openmarket_output>`;
 
+// 오픈마켓 출력 방식은 이미지 하나 (「글자 섞기」 안내는 뺐다 — 2026-11-30 사용자: 이미지로 통합, 규칙 7-3-1 1-2항)
 const planTask = (meta: GenerateMeta) => (meta.channel === 'openmarket' ? PLAN_TASK + OPENMARKET_TASK : PLAN_TASK);
 
 export function buildPlanMessages(req: PlanRequest): Anthropic.Beta.BetaMessageParam[] {

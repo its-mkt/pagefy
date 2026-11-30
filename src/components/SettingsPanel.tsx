@@ -57,6 +57,73 @@ interface Props {
  */
 const GODO = ['itket', 'zbyhp', 'cadkorea', 'oncore'] as const satisfies readonly Channel[];
 const GODO_LABEL: Record<(typeof GODO)[number], string> = { itket: '아이티켓', zbyhp: 'zbyhp', cadkorea: 'cadkorea', oncore: '온코어' };
+/** 간략 정보에 필요한 설정 — 만들기 설정(Settings)이나 결과의 meta(GenerateMeta) 둘 다 넣을 수 있게 */
+type SummaryOf = Pick<Settings, 'channel' | 'slug' | 'rev'> & { market?: string; target?: GodoTarget; board?: string; extra?: string };
+
+/**
+ * 만들기 설정 간략 정보 — (제품·rev·PSD)·판매처(플랫폼·올릴 곳)·이미지 주소(끝 = 서버 폴더)·담당·메모.
+ * 설정 칸이 숨는 만드는 중(3단계)에는 PSD 파일 카드 아래, 결과 패널에서는 제목 아래에 보여
+ * 어떤 제품·PSD 를 어디로 만든 것인지 한눈에 알 수 있게 (2026-11-30 사용자).
+ * note 를 주지 않으면 담당·메모 칸은 뺀다 (결과 패널 — 무엇을 만들었는지만)
+ */
+export function SettingsSummary({ settings: s, baseUrl, note, me, product, psd }: { settings: SummaryOf; baseUrl: string; note?: JobNote; me?: string; product?: string; psd?: string }) {
+  const godo = s.channel !== 'openmarket';
+  // PSD 이름은 제품명과 다를 때만 (제품명은 처음에 PSD 이름으로 채워져 보통 같음 — 제품명을 고쳐 쓴 작업에서만 어떤 PSD 인지 알려 줌, 2026-11-30 사용자)
+  const showPsd = !!psd && psd.replace(/\.psd$/i, '').trim() !== (product ?? '').trim();
+  return (
+    // 담당·메모는 비어 있어도 늘 보인다 (누구 작업인지·무엇을 적어 뒀는지가 가장 먼저 필요, 2026-11-25 사용자)
+    <dl className="setrow__info">
+      {product !== undefined && (
+        <div>
+          <dt>제품</dt>
+          {/* rev(작업 날짜 번호)는 제품명 옆에 — 같은 제품의 작업이 여럿일 때 어느 것인지 (서버 폴더 칸은 이미지 주소와 겹쳐 뺌, 2026-11-30 사용자) */}
+          <dd className={product.trim() ? 'setrow__strong' : 'is-empty'}>
+            {product.trim() || '제품명 없음'}
+            {s.rev && <small className="setrow__rev"> · rev {s.rev}</small>}
+          </dd>
+        </div>
+      )}
+      {showPsd && (
+        <div className="setrow__grow">
+          <dt>PSD</dt>
+          <ClipText text={psd!} />
+        </div>
+      )}
+      <div>
+        <dt>판매처</dt>
+        <dd>
+          {groupLabel(s.channel)} · {platformLabel({ channel: s.channel, market: normMarket(s.market) })}
+          {godo && (s.target === 'board' ? ` · ${GODO_TARGET_LABEL.board} · ${boardLabel(s.channel, pickBoard(s.channel, s.board))}` : ` · ${GODO_TARGET_LABEL.detail}`)}
+        </dd>
+      </div>
+      {note && (
+        <div>
+          <dt>담당</dt>
+          <dd className={note.assignee?.trim() || me ? '' : 'is-empty'}>{note.assignee?.trim() || (me ? `${me} (만든 사람)` : '미지정')}</dd>
+        </div>
+      )}
+      <div className="setrow__grow">
+        <dt>이미지 주소</dt>
+        <ClipText text={`${baseUrl}/`}>
+          <MidClip text={`${baseUrl}/`} />
+        </ClipText>
+      </div>
+      {note && (
+        <div className="setrow__grow">
+          <dt>메모</dt>
+          <ClipText className={`setrow__memo${note.memo?.trim() ? '' : ' is-empty'}`} text={note.memo?.trim() || '없음'} />
+        </div>
+      )}
+      {s.extra?.trim() && (
+        <div className="setrow__grow">
+          <dt>추가 지시</dt>
+          <ClipText className="setrow__extra" text={s.extra.trim()} />
+        </div>
+      )}
+    </dl>
+  );
+}
+
 export default function SettingsPanel({ settings: s, onChange, baseUrl, canGenerate, running, resume, resumeChanged, onGenerate, onCancel, health, collapsed, blockers, waiting, me, note, onNoteChange }: Props) {
   // 서버 폴더 이름 문제는 칸 아래 안내가 이미 말하므로 목록에서는 뺀다
   const listed = blockers.filter((b) => b !== SLUG_BLOCK);
@@ -140,40 +207,7 @@ export default function SettingsPanel({ settings: s, onChange, baseUrl, canGener
           </div>
         </div>
         {/* 간략 정보 — 접힌 채로도 무엇으로 만드는지 한눈에 */}
-        {/* 담당·메모는 비어 있어도 늘 보인다 (누구 작업인지·무엇을 적어 뒀는지가 가장 먼저 필요, 2026-11-25 사용자). 고치기는 꺾쇠로 펼쳐서 */}
-        <dl className="setrow__info">
-          <div>
-            <dt>담당</dt>
-            <dd className={note.assignee?.trim() || me ? '' : 'is-empty'}>{note.assignee?.trim() || (me ? `${me} (만든 사람)` : '미지정')}</dd>
-          </div>
-          <div>
-            <dt>판매처</dt>
-            <dd>
-              {groupLabel(s.channel)} · {platformLabel({ channel: s.channel, market: mk })}
-              {chGroup === 'godo' && s.target === 'board' && ` · ${GODO_TARGET_LABEL.board} · ${boardLabel(s.channel, board)}`}
-            </dd>
-          </div>
-          <div>
-            <dt>서버 폴더</dt>
-            <dd>{s.slug || '—'}</dd>
-          </div>
-          <div className="setrow__grow">
-            <dt>메모</dt>
-            <ClipText className={`setrow__memo${note.memo?.trim() ? '' : ' is-empty'}`} text={note.memo?.trim() || '없음'} />
-          </div>
-          <div className="setrow__grow">
-            <dt>이미지 주소</dt>
-            <ClipText text={`${baseUrl}/`}>
-              <code>{baseUrl}/</code>
-            </ClipText>
-          </div>
-          {s.extra.trim() && (
-            <div className="setrow__grow">
-              <dt>추가 지시</dt>
-              <ClipText className="setrow__extra" text={s.extra.trim()} />
-            </div>
-          )}
-        </dl>
+        <SettingsSummary settings={s} baseUrl={baseUrl} note={note} me={me} />
       </section>
     );
   }
@@ -371,6 +405,21 @@ export default function SettingsPanel({ settings: s, onChange, baseUrl, canGener
 }
 
 /**
+ * 주소 가운데 줄임 — 앞부분만 「…」로 줄이고 끝(마지막 폴더 = 서버 폴더 이름)은 늘 보이게.
+ * 이미지 주소에서 가장 궁금한 건 끝의 제품 폴더라서 (2026-11-30 사용자)
+ */
+function MidClip({ text }: { text: string }) {
+  const m = /^(.*?)(\/[^/]+\/?)$/.exec(text);
+  const [head, tail] = m ? [m[1], m[2]] : [text, ''];
+  return (
+    <code className="midclip">
+      <span className="midclip__head">{head}</span>
+      {tail && <span className="midclip__tail">{tail}</span>}
+    </code>
+  );
+}
+
+/**
  * 간략 정보의 값 칸 — 칸이 좁아 말줄임(…)으로 잘렸을 때만 마우스를 올리거나 초점을 주면 전체 내용을 툴팁으로 (2026-11-25 사용자).
  * 툴팁 감싸개는 늘 두고(감싸개를 붙였다 뗐다 하면 칸이 새로 그려져 잰 값이 옛 칸 것이 된다) 열리는 것만 잘렸을 때로 막는다.
  * 칸 폭이 바뀔 때마다(창 크기·다른 값 길이) 다시 잰다. 다 보이는 값은 초점도 받지 않는다
@@ -382,7 +431,8 @@ function ClipText({ text, className, children }: { text: string; className?: str
   useEffect(() => {
     const e = ref.current;
     if (!e) return;
-    const check = () => setClipped(e.scrollWidth > e.clientWidth + 1);
+    // 가운데 줄임(MidClip)은 칸 자체는 넘치지 않고 앞부분만 줄어들므로 그 부분도 본다
+    const check = () => setClipped(e.scrollWidth > e.clientWidth + 1 || [...e.querySelectorAll<HTMLElement>('.midclip__head')].some((h) => h.scrollWidth > h.clientWidth + 1));
     check();
     const ro = new ResizeObserver(check);
     ro.observe(e);

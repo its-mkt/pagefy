@@ -962,7 +962,9 @@ export function previewDoc(html: string, p: EditorProfile, opt: { mobile: boolea
   // transparent = 문서는 칠하지 않고 바깥(에디터 테스트 판의 같은 체크무늬)이 비치게 — 판과 무늬가 어긋나지 않도록
   const bg = opt.transparent ? 'html,body{background:transparent}' : `html,body{${CHECKER_BG}}`;
   // 고도몰 게시판 글(인라인, <style> 없음)은 쇼핑몰 스킨이 불러 둔 Pretendard 를 쓴다 (규칙 7-2-2) → 미리보기도 스킨처럼 불러 둔다 (없으면 대체 글꼴로 넓게 그려져 넘쳐 보임)
-  const skinFont = p.group === '고도몰' && !/<style[\s>]/i.test(html) ? `<link rel="stylesheet" href="${PRETENDARD_CSS_URL}">` : '';
+  // 편집 칸이 붙이는 도구용 <style data-pf-tool>(글자 선택 색 등)은 결과 HTML 이 아니므로 세지 않는다 — 셌더니 게시판 글의 「복사 전에 수정」 칸이
+  // Pretendard 없이 맑은 고딕으로 그려져 글자가 넓고 굵어지고, 원본 자리의 아이콘(✉·📞)과 어긋나 보였다 (2026-11-30 HUAWEI 문의처)
+  const skinFont = p.group === '고도몰' && !/<style(?![^>]*data-pf-tool)[\s>]/i.test(html) ? `<link rel="stylesheet" href="${PRETENDARD_CSS_URL}">` : '';
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">${skinFont}
 <style>html,body{margin:0}body{padding:0 ${pad}px;font:14px/1.5 'Malgun Gothic','Apple SD Gothic Neo',sans-serif;color:#333;word-break:keep-all}
 .pf-shell{width:${area}px;max-width:100%;margin:0 auto}${p.skinCss ?? ''}${opt.mobile ? (p.skinMobileCss ?? '') : (p.skinPcCss ?? '')}${bg}${marks}${fixed}</style></head>

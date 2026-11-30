@@ -29,7 +29,7 @@ import LoginPanel from './components/LoginPanel';
 import UploadPanel from './components/UploadPanel';
 import DropGuard from './components/DropGuard';
 import SummaryPanel from './components/SummaryPanel';
-import SettingsPanel, { type Settings } from './components/SettingsPanel';
+import SettingsPanel, { SettingsSummary, type Settings } from './components/SettingsPanel';
 import ResultPanel, { type UploadState } from './components/ResultPanel';
 import Stepper from './components/Stepper';
 import { DEFAULT_MARKET, marketWidth, normMarket } from '../shared/markets';
@@ -1183,6 +1183,7 @@ export default function App() {
     const ls = await measureTexts(L.summary, new Set(keepMap(L.summary, plan, m.channel === 'openmarket', m.target === 'board').keys()));
     signal?.throwIfAborted();
     if (ls.error) extraChecks.push({ level: 'warn', message: `${ls.error} — 자간 보정 없이 만들었습니다.` });
+    // 오픈마켓 출력 방식은 이미지 하나로 통합 (2026-11-30 사용자) — 예전에 글자 섞기로 만든 작업도 다시 만들면 이미지 방식 (글자 섞기 코드는 2026-11-30 지움)
     const gen = generateMarkup(m, L.summary, plan, ls.adj, ls.wraps);
     pushStatus(`② 글자 ${L.summary.texts.length - gen.kept.length}개 배치 (자간 보정 ${Object.keys(ls.adj).length}개, 이미지에 남긴 글자 ${gen.kept.length}개) · 이미지 ${gen.bundle.plan.images.length}장 자르는 중…`);
     const cut = await cutImages(gen.bundle.plan, workerRef.current!);
@@ -1225,7 +1226,7 @@ export default function App() {
       setRun({ ...emptyRun(), phase: 'error', error: BUSY_MSG });
       return;
     }
-    const m = meta;
+    const m: GenerateMeta = meta;
     // 이미 만든 작업을 다른 판매처로 만들면 새 작업으로 갈라 저장한다 (같은 PSD 를 고도몰·스마트스토어·쿠팡에 모두 올리는 경우 — 원래 결과를 덮어쓰지 않게)
     // 같은 묶음이면 계획을 옮겨 비용 없이 다시 계산, 묶음이 다르면 새 작업에서 계획부터 (Claude 1회)
     const src = jobRef.current;
@@ -2012,6 +2013,8 @@ export default function App() {
                 error={loadError}
                 disabled={running}
                 file={loaded ? { name: loaded.file.name, size: loaded.file.size, width: loaded.summary.width, height: loaded.summary.height, thumbUrl: loaded.compositeUrl } : null}
+                // 만드는 중(3단계)에는 설정 칸이 숨으므로 무엇으로 만드는지(판매처·올릴 곳·이미지 주소)를 카드 아래에 (2026-11-30 사용자)
+                info={loaded && shown === 3 && !showSettings ? <SettingsSummary settings={settings} baseUrl={baseUrl} product={settings.productName} note={note} me={jobRef.current?.creator ?? me} /> : undefined}
               />
               {loaded && shown === 2 && !restoring && <SummaryPanel loaded={loaded} />}
             </div>

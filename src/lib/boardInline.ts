@@ -76,6 +76,9 @@ const attrOf = (attrs: string, name: string) => new RegExp(`\\s${name}\\s*=\\s*"
  */
 export function inlineBoard(html: string, o: BoardInlineOptions): string {
   const p = o.prefix;
+  // var(--u) 기본값 (2026-11-30 사용자: 게시판은 최대한 안전하게) — 저장 서버가 나중에 사용자 속성(--u)만 지우게 바뀌어도
+  // 크기가 한꺼번에 무효(unset)가 되지 않고 PC 최대 폭 배율(최대폭/PSD폭 px)로 보이게. 지금은 --u 가 남는 것을 실측함 (7-2-2)
+  const uFallback = `var(--u,${r4(godoMaxWidth(o.width, 'board') / o.width)}px)`;
   const stack: { tag: string; classes: string[]; depth: number }[] = [];
   let rootDepth = -1;
   return html.replace(/<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>/g, (m, close: string, tag0: string, attrs: string, self: string) => {
@@ -109,7 +112,7 @@ export function inlineBoard(html: string, o: BoardInlineOptions): string {
     }
     if (!decls.length) return m;
     const own = attrOf(attrs, 'style');
-    const style = [...decls, own?.trim().replace(/;+$/, '')].filter(Boolean).join(';');
+    const style = [...decls, own?.trim().replace(/;+$/, '')].filter(Boolean).join(';').replace(/var\(--u\)/g, uFallback);
     const next = own != null ? attrs.replace(/\sstyle\s*=\s*"[^"]*"/i, ` style="${style}"`) : `${attrs} style="${style}"`;
     return `<${tag0}${next}${self}>`;
   });

@@ -29,6 +29,8 @@ import ReviewPanel from './ReviewPanel';
 import { reviewErrors, reviewSummary, type ClaudeReview, type ReviewPass } from '../lib/review';
 import type { Job } from '../lib/jobs';
 import { useFrameHeight } from '../lib/useFrameHeight';
+import { SettingsSummary } from './SettingsPanel';
+import { imageBaseUrl } from '../../shared/types';
 import { ImgBadge, NoPsdHead, useServerImages, type NoPsdInfo } from './NoPsd';
 
 interface Props {
@@ -345,6 +347,17 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
           </div>
         )}
       </div>
+      )}
+      {/* 어떤 제품·PSD 를 어느 판매처·서버 폴더로 만든 결과인지 한눈에 — 설정이 아니라 이 결과를 만든 meta 기준 (2026-11-30 사용자) */}
+      {result && (
+        <div className="setrow">
+          <SettingsSummary
+            settings={result.meta}
+            baseUrl={imageBaseUrl(result.meta)}
+            product={result.meta.productName}
+            psd={loaded?.file.name ?? noPsd?.job.fileName}
+          />
+        </div>
       )}
       {onReconvert && <ReconvertDialog open={reconvOpen} onClose={() => setReconvOpen(false)} onConfirm={onReconvert} blocked={reconvertBlocked} revisions={revisionCount} />}
 

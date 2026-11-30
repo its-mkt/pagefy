@@ -112,7 +112,7 @@ function alignBlocks(d: Document, box: HTMLElement, cmd: keyof typeof ALIGN) {
  *  (바깥 체크무늬 배경은 previewDoc 이 칠한다 — 에디터 테스트 미리보기와 같음)
  */
 const EDIT_SCOPE = '[data-pf-edit]:not(#pf-e1):not(#pf-e2):not(#pf-e3)';
-const EDIT_CSS = `<style>${EDIT_SCOPE},${EDIT_SCOPE} *{-webkit-user-select:text!important;-moz-user-select:text!important;user-select:text!important;caret-color:#3e63dd!important}${EDIT_SCOPE}::selection,${EDIT_SCOPE} *::selection{background:rgba(62,99,221,.35)!important}</style>`;
+const EDIT_CSS = `<style data-pf-tool>${EDIT_SCOPE},${EDIT_SCOPE} *{-webkit-user-select:text!important;-moz-user-select:text!important;user-select:text!important;caret-color:#3e63dd!important}${EDIT_SCOPE}::selection,${EDIT_SCOPE} *::selection{background:rgba(62,99,221,.35)!important}</style>`;
 
 /**
  * Editor 탭의 디자인 화면 — 고칠 수 있는 칸 (contenteditable). 고치면 onEdit 로 HTML 을 알린다.
