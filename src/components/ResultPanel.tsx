@@ -63,7 +63,7 @@ interface Props {
   onReviewFix?: (text: string, key: string) => void;
   /** 재검증이 끝날 때마다 요약을 작업 기록에 남긴다 (변환 이력에서 반복되는 지적을 모으는 데 씀) */
   onReviewDone?: (summary: NonNullable<Job['review']>) => void;
-  /** 에디터 테스트 화면으로 넘어가 지금 결과를 불러온다 */
+  /** 에디터 미리보기 모달을 지금 결과로 연다 */
   onOpenTester?: () => void;
   /** 지난 자동 수정 결과 안내 */
   autoFix?: { ok: boolean; text: string } | null;
@@ -563,7 +563,7 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
                   autoUpload && upload!.phase !== 'done' ? '이미지 올리고 HTML 복사' : 'HTML 복사'
                 )}
               </button>
-              {/* 붙여넣기 전에 — 에디터 테스트(#tester)로 넘어가 지금 결과를 불러 둔다.
+              {/* 붙여넣기 전에 — 에디터 미리보기 모달에 지금 결과를 불러 연다.
                   예전엔 안내 글 아래 글자 링크라 설명처럼 묻혀서(2026-11-25 의견) 복사 버튼 옆 보조 버튼으로. 복사가 막혀 있어도(이미지 올리기 전) 미리 볼 수 있다 */}
               {onOpenTester && (
                 <TipWrap disabled={!result.parsed.html} content="붙여넣기 전에, 쇼핑몰 에디터가 저장하면서 이 HTML을 어떻게 바꾸는지 미리 봅니다">

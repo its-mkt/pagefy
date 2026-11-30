@@ -289,13 +289,13 @@ function reviewRules(x: ReviewInput, copy: string): ReviewPass {
     if (/\sclass\s*=/i.test(body) && !/style\s*=/i.test(body)) add('warn', `${spec.label}: class 만 있고 인라인 style 이 없음 — class 에 기대면 안 됨 (7-3)`);
   }
 
-  // 에디터 저장 흉내 (에디터 테스트와 같은 표) — 지워지거나 바뀌는 것
+  // 에디터 저장 흉내 (에디터 미리보기와 같은 표) — 지워지거나 바뀌는 것
   if (x.sim) {
     for (const c of x.sim.changes.filter((c) => !c.strict && (c.level === 'removed' || c.level === 'error'))) {
       add(c.level === 'error' ? 'error' : 'warn', `${openmarket ? spec.label : '고도몰'} 에디터에 저장하면 ${c.level === 'removed' ? '지워짐' : '규칙 위반'}: ${c.what} (${c.count}곳 · 근거 ${c.ev})`, c.samples);
     }
     const changed = x.sim.changes.filter((c) => !c.strict && c.level === 'changed');
-    if (changed.length) add('info', `에디터가 바꾸는 것 ${changed.length}종: ${changed.map((c) => c.what).slice(0, 4).join(' · ')} — 화면은 「쇼핑몰 미리보기」에서 확인`);
+    if (changed.length) add('info', `에디터가 바꾸는 것 ${changed.length}종: ${changed.map((c) => c.what).slice(0, 4).join(' · ')} — 화면은 결과의 「에디터 미리보기」에서 확인`);
   }
   if (clean()) add('ok', `${openmarket ? `${spec.label} 오픈마켓` : '고도몰'} 규칙 위반 없음`);
   return { ...REVIEW_STEPS[0], findings: f, stats: `${openmarket ? spec.label : '고도몰'} · 이미지 ${imgs.length}개${x.sim ? ' · 에디터 흉내 포함' : ''}` };

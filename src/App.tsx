@@ -17,7 +17,7 @@ import { SLUG_BLOCK, fmtBytes, kstDate, productNameFromFile, readLocal, todayRev
 import { busyJobIds, deleteJob, editBase, filterOn, fileKeyOf, findJobsWithHtml, savedEditFor, fullJob, jobById, jobBySlug, listInfo, listTrash, markInterruptedLocal, trashCount, trashJob, untrashJob, getFile, listJobsPage, markInterrupted, prune, putJob, requestPersist, forkJob, jobsForProduct, replacePsdJob, sameFile, sameGroup, sameMeta, samePlatform, saveFile, saveJobNote, sameNote, setUploaded, settingsToSave, platformMoved, platformLabel, savesToAccount, touchRunning, type Job, type JobFilter, type JobNote, type Platform, type PrevPlan } from './lib/jobs';
 import Header, { type View } from './components/Header';
 import HelpPanel from './components/HelpPanel';
-import TesterPanel, { TesterDialog, type TesterSource } from './components/TesterPanel';
+import { TesterDialog, type TesterSource } from './components/TesterPanel';
 import { editorFor } from './lib/editorSim';
 import AdminPanel from './components/AdminPanel';
 import { BUDGET_WARN_RATIO } from '../shared/ops';
@@ -122,11 +122,15 @@ function readRoute(): Route {
     trash: q.has('trash'),
   };
 }
-/** 메뉴 화면 (#jobs · #tester · #help · #admin) — 작업 주소(?markup=…)와 따로 움직인다 */
+/** 메뉴 화면 (#jobs · #help · #admin) — 작업 주소(?markup=…)와 따로 움직인다 */
 /** 변환 내역 한 페이지 작업 수 */
 const JOB_PAGE = 20;
-const VIEW_OF_HASH: Record<string, View> = { '#jobs': 'jobs', '#job': 'job', '#tester': 'tester', '#help': 'help', '#admin': 'admin' };
-const viewOfHash = (): View => VIEW_OF_HASH[window.location.hash] ?? 'work';
+const VIEW_OF_HASH: Record<string, View> = { '#jobs': 'jobs', '#job': 'job', '#help': 'help', '#admin': 'admin' };
+const viewOfHash = (): View => {
+  // 옛 메뉴 「쇼핑몰 미리보기」(#tester, 2026-11-30 뺌) 주소·즐겨찾기 → 변환 이력 (거기 머리의 「HTML 붙여넣어 미리보기」로 같은 화면을 연다)
+  if (window.location.hash === '#tester') window.history.replaceState(null, '', window.location.pathname + window.location.search + '#jobs');
+  return VIEW_OF_HASH[window.location.hash] ?? 'work';
+};
 function routeUrl(r: Route) {
   const view = r.html ? '&view=html' : '';
   const q = r.markup
@@ -435,6 +439,19 @@ export default function App() {
     setJobPage(n);
     refreshJobs();
     requestAnimationFrame(() => document.querySelector('.jobs')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  };
+  /**
+   * 머리말 메뉴 「변환 이력」 — 어디서 누르든 변환 이력 첫 페이지로 (2026-11-30 사용자).
+   * 휴지통을 보고 있었으면 닫고, 이미 변환 이력 화면이면(2페이지 등) 첫 페이지를 다시 읽어 맨 위로. 거르기 조건은 그대로 둔다
+   */
+  const goJobsMenu = () => {
+    setTrash(null);
+    if (view !== 'jobs') return setView('jobs'); // 들어갈 때 첫 페이지부터 읽는다 (아래 view 효과)
+    jobLimitRef.current = 20;
+    jobPageRef.current = 0;
+    setJobPage(0);
+    refreshJobs();
+    window.scrollTo({ top: 0 });
   };
   // 변환 내역 거르기 (채널·플랫폼·상태·기간·검색) — 바꾸면 처음 20개부터 다시 읽는다
   const [jobFilter, setJobFilterState] = useState<JobFilter>({});
@@ -1834,7 +1851,7 @@ export default function App() {
   // 토큰 갱신 중(role 확인 중)이라도 이미 로그인돼 있으면 작업 화면을 유지한다
   const showLogin = AUTH && authReady && !allowed && !(session && (role === null || role === 'guest'));
 
-  // 에디터 테스트(#tester)의 「지금 결과 불러오기」 — 복사 구간 + 채널에 맞는 에디터, 업로드 전 이미지는 미리보기에서만 브라우저 안 그림으로
+  // 에디터 미리보기의 「지금 결과 불러오기」 — 복사 구간 + 채널에 맞는 에디터, 업로드 전 이미지는 미리보기에서만 브라우저 안 그림으로
   // 결과 화면 「손보기」에서 저장한 고침 — 작업(job.edited)에 남기고, 결과가 다시 만들어져 원본이 바뀌면 버린다 (savedEditFor)
   const [savedEdit, setSavedEdit] = useState<string | null>(null);
   useEffect(() => {
@@ -1858,8 +1875,8 @@ export default function App() {
     return full.html && full.meta ? testerSourceOf(full.html, full.meta, []) : null;
   };
   // 「에디터 미리보기」 — 페이지를 옮기지 않고 큰 모달로 연다 (2026-11-30 사용자). 닫으면 보던 결과 화면·스크롤 그대로.
-  // 메뉴 「쇼핑몰 미리보기」(#tester) 페이지는 직접 붙여넣기·변환 이력 불러오기용으로 따로 남는다
-  const [testerModal, setTesterModal] = useState<TesterSource | null>(null);
+  // 'blank' = 변환 이력 머리의 「HTML 붙여넣어 미리보기」 — 작업 없이 빈 칸(임시 저장본)으로 연다 (Pagefy 밖에서 만든·고친 HTML 점검, 옛 메뉴 #tester 대신)
+  const [testerModal, setTesterModal] = useState<TesterSource | 'blank' | null>(null);
   const openTester = (src: TesterSource) => setTesterModal(src);
 
   // 변환 내역 — 머리말 메뉴 「변환 내역」(#jobs) 전용 화면 + 만들기 첫 화면의 「최근 작업」(최근 5건, 2026-11-24)
@@ -1930,6 +1947,7 @@ export default function App() {
       }}
       {...openJobPage}
       onReplace={replaceFromList}
+      onPasteTester={() => setTesterModal('blank')}
     />
   );
 
@@ -1954,7 +1972,7 @@ export default function App() {
         onHome={goHome}
         homeBusy={(view === 'work' || view === 'job') && (running || !!loading)}
         view={allowed && !showLogin ? view : undefined}
-        onView={setView}
+        onView={(v) => (v === 'jobs' ? goJobsMenu() : setView(v))}
         showAdmin={role === 'admin'}
         budgetAlert={!!budget && budget.spentUsd >= budget.capUsd * BUDGET_WARN_RATIO}
       />
@@ -1995,7 +2013,6 @@ export default function App() {
               </p>
             )}
             {view === 'jobs' && allowed && jobsPage}
-            {view === 'tester' && allowed && <TesterPanel current={resultTester} findJobs={findJobsWithHtml} onPick={pickForTester} />}
             {view === 'help' && <HelpPanel />}
             {view === 'admin' && role === 'admin' && <AdminPanel onChanged={() => fetchHealth().then(setHealth, () => {})} />}
             {view === 'admin' && role !== 'admin' && <p className="msg msg--error">관리자 화면은 관리자만 볼 수 있습니다.</p>}
@@ -2128,7 +2145,7 @@ async function sha256Hex(b: Blob): Promise<string> {
 }
 
 /**
- * 에디터 테스트(#tester)에 넘길 HTML — 복사 구간 + 채널에 맞는 에디터.
+ * 에디터 미리보기에 넘길 HTML — 복사 구간 + 채널에 맞는 에디터.
  * images = [이미지 서버 주소, 미리보기 주소] (업로드 전 이미지는 브라우저 안 그림으로 보이게. 저장된 결과는 서버 주소 그대로라 빈 목록)
  */
 function testerSourceOf(html: string, m: GenerateMeta, images: [string, string][]): TesterSource {
