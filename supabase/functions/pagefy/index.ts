@@ -2,10 +2,11 @@
 // - 로그인: 광고 인사이트(ad-insight) 계정을 그대로 쓴다. 승인 여부는 광고 인사이트 수집기 웹앱의 whoami 로 확인
 // - Claude API 키: Supabase 함수 비밀값 ANTHROPIC_API_KEY (코드·저장소에 없음)
 // - 무료 플랜 150초 제한 → 생성은 계획(/plan)과 섹션별(/section)로 나눠 부른다. 한 번에 140초가 넘으면 끊고 알린다
-// - 규칙: 저장소의 rules/pagefy.md (공유 폴더 원본을 yarn sync:rules 로 복사해 push, 옛 이름 detail_to_markup.md 도 읽음) 를 읽어 10분간 기억한다
+// - 규칙: 저장소의 rules/pagefy.md + pagefy-godo.md·pagefy-openmarket.md (2026-11-30 나눔, 판매처 파일만 끼워 보냄 — core/rules.ts) (공유 폴더 원본을 yarn sync:rules 로 복사해 push, 옛 이름 detail_to_markup.md 도 읽음) 를 읽어 10분간 기억한다
 // - core/·shared/ 는 저장소의 같은 폴더를 yarn build:function 으로 복사한 것 (직접 고치지 않는다)
 import Anthropic from '@anthropic-ai/sdk';
 import { buildPlanMessages, buildReviewMessages, buildSectionMessages, buildSystem } from './core/prompt.ts';
+import { RULE_FILES, assembleRules, type RulePlatform } from './core/rules.ts';
 import { describeError, runClaude, usageOfError, type Effort, type RunConfig } from './core/run.ts';
 import { validatePlan, validateReview, validateSection } from './core/validate.ts';
 import type { HealthInfo, PlanRequest, ReviewRequest, SectionRequest, StreamEvent } from './shared/types.ts';
@@ -60,7 +61,27 @@ const ALLOWED_ROLES = new Set(['admin', 'manager', 'member']);
 const RULES_PATHS = ['rules/pagefy.md', 'rules/detail_to_markup.md'];
 const RULES_URL = (p: string) => `https://raw.githubusercontent.com/its-mkt/pagefy/main/${p}`;
 
-let rulesCache: { text: string; at: number; updatedAt: string | null } | null = null;
+// 2026-11-30 부터 규칙은 세 파일 — 공통 pagefy.md + 판매처 파일(pagefy-godo.md / pagefy-openmarket.md). 보낼 때 rulesFor 로 끼워 붙인다
+let rulesCache: { text: string; parts: Partial<Record<RulePlatform, string>>; at: number; updatedAt: string | null } | null = null;
+/** 판매처 파일 — 없으면(전환 전 main) 그 자리는 assembleRules 가 「못 읽음」으로 둔다 */
+async function loadParts() {
+  const parts: Partial<Record<RulePlatform, string>> = {};
+  await Promise.all(
+    (Object.entries(RULE_FILES) as [RulePlatform, string][]).map(async ([p, name]) => {
+      try {
+        const r = await fetch(RULES_URL(`rules/${name}`), { cache: 'no-store', signal: AbortSignal.timeout(8_000) });
+        if (r.ok) parts[p] = await r.text();
+      } catch {
+        // 이 판매처 파일 없음
+      }
+    }),
+  );
+  return parts;
+}
+const rulesFor = async (channel: string) => {
+  const r = await loadRules();
+  return assembleRules(r.text, r.parts, channel);
+};
 async function loadRules() {
   if (rulesCache && Date.now() - rulesCache.at < 10 * 60_000) return rulesCache;
   try {
@@ -76,15 +97,16 @@ async function loadRules() {
     }
     if (!found) throw new Error(status || '없음');
     const { text } = found;
-    // 마지막 커밋 시각 (규칙을 언제 반영했는지 화면에 표시)
+    const parts = await loadParts();
+    // 마지막 커밋 시각 (규칙을 언제 반영했는지 화면에 표시) — rules 폴더 전체 기준 (세 파일 중 가장 최근)
     let updatedAt: string | null = null;
     try {
-      const c = await fetch(`https://api.github.com/repos/its-mkt/pagefy/commits?path=${found.path}&per_page=1`, { headers: { 'User-Agent': 'pagefy' }, signal: AbortSignal.timeout(5_000) });
+      const c = await fetch(`https://api.github.com/repos/its-mkt/pagefy/commits?path=rules&per_page=1`, { headers: { 'User-Agent': 'pagefy' }, signal: AbortSignal.timeout(5_000) });
       updatedAt = ((await c.json()) as { commit?: { committer?: { date?: string } } }[])[0]?.commit?.committer?.date ?? null;
     } catch {
       // 시각을 못 읽어도 규칙은 쓴다
     }
-    rulesCache = { text, at: Date.now(), updatedAt };
+    rulesCache = { text, parts, at: Date.now(), updatedAt };
   } catch (err) {
     if (!rulesCache) throw new Error(`규칙 파일을 읽지 못했습니다 (${RULES_URL(RULES_PATHS[0])}): ${(err as Error).message}`);
     // 예전 규칙으로 계속 쓰되, 매 요청마다 다시 읽느라 느려지지 않게 1분 뒤에 다시 시도
@@ -240,7 +262,7 @@ Deno.serve(async (req) => {
       model: MODEL,
       effort: EFFORT,
       planEffort: PLAN_RUN.effort,
-      rules: await loadRules().then((r) => ({ source: 'GitHub its-mkt/pagefy rules/pagefy.md', updatedAt: r.updatedAt, fallback: false })).catch(() => ({ source: '(규칙 읽기 실패)', updatedAt: null, fallback: true })),
+      rules: await loadRules().then((r) => ({ source: `GitHub its-mkt/pagefy rules/pagefy.md + ${Object.keys(r.parts).length ? Object.values(RULE_FILES).join(' · ') : '(플랫폼 파일 없음)'}`, updatedAt: r.updatedAt, fallback: false })).catch(() => ({ source: '(규칙 읽기 실패)', updatedAt: null, fallback: true })),
       role,
       upload: !!ftpCfg(),
       godo: !!godoCfg(),
@@ -359,7 +381,7 @@ Deno.serve(async (req) => {
     if (problem) return json(req, 400, { error: problem });
     return sse(req, async (send, signal) => {
       send({ type: 'status', message: `계획 요청 중… (타일 ${b.tiles.length}장, 텍스트 ${b.summary.texts.length}개)` });
-      const system = buildSystem((await loadRules()).text);
+      const system = buildSystem(await rulesFor(b.meta.channel));
       await tracked({ email: emailOf(token), action: 'plan', product: b.meta?.productName, channel: b.meta?.channel }, send, signal, (s) => runClaude(getClient(), within(PLAN_RUN, t0), system, buildPlanMessages(b), s, signal));
     });
   }
@@ -371,7 +393,7 @@ Deno.serve(async (req) => {
     if (problem) return json(req, 400, { error: problem });
     return sse(req, async (send, signal) => {
       send({ type: 'status', message: `정밀 검토 요청 중… (마크업 ${Math.round(b.markup.length / 1000)}천 자, 텍스트 ${b.texts.length}개)` });
-      const system = buildSystem((await loadRules()).text);
+      const system = buildSystem(await rulesFor(b.meta.channel));
       await tracked({ email: emailOf(token), action: 'review', product: b.meta?.productName, channel: b.meta?.channel }, send, signal, (s) => runClaude(getClient(), within(REVIEW_RUN, t0), system, buildReviewMessages(b), s, signal));
     });
   }
@@ -380,7 +402,7 @@ Deno.serve(async (req) => {
   const problem = validateSection(b);
   if (problem) return json(req, 400, { error: problem });
   return sse(req, async (send, signal) => {
-    const system = buildSystem((await loadRules()).text);
+    const system = buildSystem(await rulesFor(b.meta.channel));
     await tracked({ email: emailOf(token), action: 'section', product: b.meta?.productName, channel: b.meta?.channel }, send, signal, (s) => runClaude(getClient(), within(RUN, t0), system, buildSectionMessages(b), s, signal));
   });
 });

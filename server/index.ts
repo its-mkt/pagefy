@@ -10,7 +10,7 @@ import { runClaude, usageOfError } from '../core/run.ts';
 import { validatePlan, validateReview, validateSection } from '../core/validate.ts';
 import { EFFORT, MODEL, PLAN_RUN, REVIEW_RUN, RUN, describeError, getClient } from './claude.ts';
 import { mockPlanOutput, mockReviewOutput, mockSectionOutput, mockStream } from './mock.ts';
-import { loadRules } from './rules.ts';
+import { loadRules, rulesFor } from './rules.ts';
 import { type UploadFile, type UploadTarget, checkFolder, checkTarget, deleteFiles, putFiles, undoUpload, verifyFiles, type UploadedItem } from '../core/upload.ts';
 import { localFtpConfig, nodeDial, readSecretsFile } from './ftpNode.ts';
 import { checkGoodsNo, fetchGoods, godoConfigFrom } from '../core/godo.ts';
@@ -97,7 +97,7 @@ api.post('/plan', express.json({ limit: '80mb' }), async (req, res) => {
     const rules = loadRules();
     send({ type: 'status', message: `규칙: ${rules.source}${rules.fallback ? ' (공유 폴더 접근 불가 → 사본 사용)' : ''}` });
     send({ type: 'status', message: `계획 요청 중… (타일 ${body.tiles.length}장, 텍스트 ${body.summary.texts.length}개)` });
-    await runClaude(getClient(), PLAN_RUN, buildSystem(rules.text), buildPlanMessages(body), timed('plan', PLAN_RUN.effort, send), signal);
+    await runClaude(getClient(), PLAN_RUN, buildSystem(rulesFor(rules, body.meta.channel)), buildPlanMessages(body), timed('plan', PLAN_RUN.effort, send), signal);
   });
 });
 
@@ -106,7 +106,7 @@ api.post('/section', express.json({ limit: '40mb' }), async (req, res) => {
   if (!precheck(res, validateSection(body))) return;
   await streamTo(res, async (send, signal) => {
     if (MOCK) return mockStream(mockSectionOutput(body), send, signal);
-    await runClaude(getClient(), RUN, buildSystem(loadRules().text), buildSectionMessages(body), timed(`section ${body.sectionId}`, RUN.effort, send), signal);
+    await runClaude(getClient(), RUN, buildSystem(rulesFor(loadRules(), body.meta.channel)), buildSectionMessages(body), timed(`section ${body.sectionId}`, RUN.effort, send), signal);
   });
 });
 
@@ -117,7 +117,7 @@ api.post('/review', express.json({ limit: '10mb' }), async (req, res) => {
   await streamTo(res, async (send, signal) => {
     if (MOCK) return mockStream(mockReviewOutput(body), send, signal);
     send({ type: 'status', message: `정밀 검토 요청 중… (마크업 ${Math.round(body.markup.length / 1000)}천 자, 텍스트 ${body.texts.length}개)` });
-    await runClaude(getClient(), REVIEW_RUN, buildSystem(loadRules().text), buildReviewMessages(body), timed('review', REVIEW_RUN.effort, send), signal);
+    await runClaude(getClient(), REVIEW_RUN, buildSystem(rulesFor(loadRules(), body.meta.channel)), buildReviewMessages(body), timed('review', REVIEW_RUN.effort, send), signal);
   });
 });
 

@@ -2,7 +2,7 @@
 
 **https://its.itket.com/pagefy/** · 저장소 `its-mkt/pagefy` · 폴더 `C:\0.Project\pagefy`
 
-PSD를 올리면 마케팅팀 규칙(`\\192.168.1.254\마케팅팀\A_상세페이지\pagefy.md`)대로
+PSD를 올리면 마케팅팀 규칙(`\\192.168.1.254\마케팅팀\A_상세페이지\` 의 공통 `pagefy.md` + 판매처별 `pagefy-godo.md` · `pagefy-openmarket.md`)대로
 Claude가 상세페이지 HTML을 만들어 주는 웹 서비스.
 
 React + TypeScript + SCSS + Vite (yarn) / 생성 서버: Supabase Edge Function(배포) · Express(로컬) + Anthropic SDK
