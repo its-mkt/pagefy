@@ -410,6 +410,13 @@
     code { font-size: $fs-xs; }
     // 비어 있는 칸(담당 미지정 · 메모 없음)은 옅게
     dd.is-empty { color: var(--slate-a9); }
+    // 제품명 — 무엇을 만든 것인지 가장 먼저 보이게
+    dd.setrow__strong { color: var(--ink); font-weight: 700; }
+    .setrow__rev { color: var(--sub); font-weight: 400; }
+    // 주소 가운데 줄임 — 앞만 줄고 끝 폴더는 늘 보임 (MidClip)
+    .midclip { display: flex; min-width: 0; max-width: 100%; }
+    .midclip__head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .midclip__tail { flex: none; white-space: nowrap; }
   }
   // 긴 값 칸 — 남은 폭을 나눠 갖고(줄이 바뀌지 않게) 넘치면 말줄임. 전체 내용은 꺾쇠로 펼쳐서
   .setrow__info > &__grow { flex: 1 1 0; min-width: 10rem; }

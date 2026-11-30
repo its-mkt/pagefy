@@ -11,6 +11,8 @@ function checkMeta(m: GenerateMeta | undefined): string | null {
   if (m.target !== undefined && (m.target !== 'board' || m.channel === 'openmarket' || !boardIdOk(m.board))) return '게시판 폴더 이름은 영문 소문자·숫자·하이픈만 씁니다 (규칙 6-1).';
   // 테스트용 작업은 이미지 주소에 _test 폴더가 들어간다 (shared/types.ts imageFolder, 2026-11-30)
   if (m.test !== undefined && m.test !== true) return '테스트 작업 값이 올바르지 않습니다.';
+  // 예전 「글자 섞기」 작업의 meta.omText — 지금은 쓰지 않지만(이미지로 통합, 2026-11-30) 옛 작업의 수정 요청이 막히지 않게 값만 받아 준다
+  if (m.omText !== undefined && (m.omText !== true || m.channel !== 'openmarket')) return '출력 방식 값이 올바르지 않습니다 (글자 섞기는 오픈마켓만).';
   return null;
 }
 

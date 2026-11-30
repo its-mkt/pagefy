@@ -37,7 +37,29 @@ export function trimRules(text: string): string {
     }
     out.push(h ? `${h}\n${p.body}` : p.body);
   }
-  return out.join('').replace(/\n{3,}/g, '\n\n');
+  return foldRefs(out.join('')).replace(/\n{3,}/g, '\n\n');
+}
+
+/**
+ * 오픈마켓 참고 자료 절(#### 7-3-2 쓰지 않는 스타일 기법 · #### 7-4-1 플랫폼별 상세)은 한 줄로 접는다 (2026-11-30, 이미지형으로 정리).
+ * 이미지형 출력의 구조 계획(섹션·제목 단계)에는 쓰이지 않고, 담당자 손수정·marketRisk·editorSim 기준으로 원본에는 그대로 남는다.
+ * 다음 제목(##~####)까지가 그 절이다. 못 찾으면 그대로 둔다
+ */
+const REF_FOLD: [RegExp, string][] = [
+  [/^#### 7-3-2\. /, '(참고 자료 — 담당자가 손으로 글자 HTML 을 넣을 때의 금지 기법 표. 이미지형 출력에는 해당 없어 생략)'],
+  [/^#### 7-4-1\. /, '(참고 자료 — 플랫폼별 근거 원문. 구조 계획에는 7-4 표로 충분해 생략)'],
+];
+function foldRefs(text: string): string {
+  const lines = text.split('\n');
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const hit = REF_FOLD.find(([re]) => re.test(lines[i]));
+    out.push(lines[i]);
+    if (!hit) continue;
+    out.push(hit[1], '');
+    while (i + 1 < lines.length && !/^#{2,4} /.test(lines[i + 1])) i++;
+  }
+  return out.join('\n');
 }
 
 // ───── 플랫폼별 규칙 파일 (2026-11-30 사용자 결정) ─────

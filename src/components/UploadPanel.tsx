@@ -1,4 +1,4 @@
-import { useRef, useState, type DragEvent } from 'react';
+import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { fmtBytes } from '../lib/util';
 import { Check, FileUp } from 'lucide-react';
 import { useElapsed } from '../lib/time';
@@ -43,10 +43,12 @@ interface Props {
   error: string | null;
   file?: { name: string; size: number; width: number; height: number; thumbUrl: string } | null;
   disabled?: boolean;
+  /** 카드 아래 덧붙일 정보 — 만드는 중(3단계)에 판매처·이미지 주소 등 (SettingsSummary) */
+  info?: ReactNode;
 }
 
 
-export default function UploadPanel({ onFile, loading, error, file, disabled }: Props) {
+export default function UploadPanel({ onFile, loading, error, file, disabled, info }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const blocked = !!loading || !!disabled;
@@ -104,6 +106,7 @@ export default function UploadPanel({ onFile, loading, error, file, disabled }: 
           {/* 다른 PSD 를 여는 길 안내 (만드는 중엔 열 수 없으므로 숨김) */}
           {!blocked && <p className="filecard__hint">다른 PSD 는 위의 「새 PSD」로 엽니다</p>}
         </div>
+        {info && <div className="setrow">{info}</div>}
         {error && <p className="msg msg--error">{error}</p>}
       </section>
     );

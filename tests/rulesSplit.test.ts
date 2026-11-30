@@ -26,6 +26,17 @@ describe('규칙 끼워 붙이기', () => {
     expect(t).not.toMatch(/^#{3,4} 7-2|^### 7-6/m);
     expect(t.length).toBeLessThan(trimRules(common).length + parts.openmarket.length + 500);
   });
+  it('오픈마켓 참고 자료(7-3-2 표·7-4-1 상세)는 보낼 때 제목 + 한 줄로 접힌다 — 원본에는 그대로 (2026-11-30 이미지형 정리)', () => {
+    const t = trimRules(assembleRules(common, parts, 'openmarket'));
+    expect(parts.openmarket).toContain('| 기법 | 깨지는 방식');
+    expect(t).toContain('#### 7-3-2. ');
+    expect(t).not.toContain('| 기법 | 깨지는 방식');
+    expect(t).toContain('플랫폼별 근거 원문. 구조 계획에는 7-4 표로 충분해 생략');
+    // 생성에 필요한 7-3-1 1-1항(제목 띠·alt)과 다음 절 7-4 는 남는다
+    expect(t).toContain('1-1. **검색·AI 용 구조');
+    expect(t).toMatch(/^### 7-4\. /m);
+    expect(t).toMatch(/^### 7-5\. /m);
+  });
   it('끼울 자리가 없는 옛 한 파일 규칙은 그대로', () => {
     const old = '## 7. HTML\n### 7-2. 고도몰\n…\n### 7-3. 오픈마켓\n…';
     expect(assembleRules(old, {}, 'openmarket')).toBe(old);
