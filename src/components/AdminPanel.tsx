@@ -78,7 +78,22 @@ export default function AdminPanel({ onChanged }: { onChanged?: () => void }) {
       </div>
 
       {error && <p className="msg msg--error" role="alert">{error}</p>}
-      {!stats && !error && <p className="hint">불러오는 중…</p>}
+      {/* 아직 못 읽은 숫자 자리 — 실제 타일과 같은 칸·글자를 쓰고 글자만 감춘다 (스켈레톤, 2026-12-01) */}
+      {!stats && !error && (
+        <div className="admin__tiles" role="status" aria-label="관리 통계 불러오는 중">
+          {['사용액 / 월 상한', '이번 달 완료 (도입 성과)', 'Claude 호출', '시간 초과 (150초 제한)'].map((t, i) => (
+            <div key={t} className="admin__tile" aria-hidden="true">
+              <span>{t}</span>
+              <b>
+                <span className="skel">{i ? '00회' : '$00.00 / $000'}</span>
+              </b>
+              <small>
+                <span className="skel">성공 00 · 실패 0 · 평균 00초</span>
+              </small>
+            </div>
+          ))}
+        </div>
+      )}
 
       {stats && b && (
         <>

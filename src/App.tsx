@@ -166,6 +166,8 @@ const routeIs = (r: Route, j: Job | null | undefined) =>
 
 /** 마지막으로 확인한 권한 (계정 id 와 함께) — 다음 접속 때 화면을 바로 열기 위함 */
 const ROLE_KEY = 'pagefy.role';
+/** 마지막 생성 서버 확인 결과 — 다음에 열 때 먼저 보여 준다 */
+const HEALTH_KEY = CLOUD ? 'pagefy.health' : 'pagefy.health.local';
 /** 계획 요청에 보낼 타일 이미지 합계 상한 (base64 글자 수) — core/validate.ts 의 MAX_TILE_B64 와 같게 (Claude API 요청 한도 32MB) */
 const MAX_TILE_B64 = 24 * 1024 * 1024;
 /** 너무 크면 보내기 전에 막는다 (수십 MB 를 올린 뒤에야 거절되지 않게) */
@@ -580,7 +582,21 @@ export default function App() {
   const allowed = canUse(role);
   useEffect(() => {
     if (!allowed) return;
-    fetchHealth().then(setHealth, (e) => setHealthError(CLOUD ? `생성 서버 확인 실패: ${e.message}` : `API 서버에 연결하지 못했습니다 (${e.message}). yarn dev 로 켰는지 확인하세요.`));
+    // 생성 서버 확인은 함수 시작·권한 확인 때문에 몇 초 걸린다 (2026-12-01 실측 5.6초) → 지난번 결과로 먼저 열고 확인 결과로 바로잡는다.
+    // 화면만 먼저 여는 것 — 생성 요청은 서버가 매번 권한·키·상한을 다시 확인한다. 확인에 실패하면 지난 결과를 버리고 오류로 막는다
+    const cached = readLocal<HealthInfo | null>(HEALTH_KEY, null);
+    if (cached) setHealth((h) => h ?? cached);
+    fetchHealth().then(
+      (h) => {
+        setHealth(h);
+        setHealthError(null);
+        writeLocal(HEALTH_KEY, h);
+      },
+      (e) => {
+        setHealth(null);
+        setHealthError(CLOUD ? `생성 서버 확인 실패: ${e.message}` : `API 서버에 연결하지 못했습니다 (${e.message}). yarn dev 로 켰는지 확인하세요.`);
+      },
+    );
   }, [allowed]);
 
   useEffect(() => () => workerRef.current?.dispose(), []);
@@ -595,9 +611,11 @@ export default function App() {
     if (!allowed) return;
     requestPersist();
     // 브라우저 사본의 끊긴 작업 표시(금방 끝남) → 목록. 계정 쪽 끊긴 작업 표시는 따로 (바뀐 게 있을 때만 목록을 한 번 더 맞춘다)
+    // 휴지통 개수는 목록과 따로라 같이 읽는다 (목록이 끝나길 기다리면 왕복 한 번이 더 쌓임, 2026-12-01)
+    refreshTrashN();
     markInterruptedLocal()
       .catch(() => {})
-      .finally(() => refreshJobs().then(refreshTrashN));
+      .finally(() => refreshJobs());
     markInterrupted().then(
       (changed) => {
         if (changed) refreshJobs(true);

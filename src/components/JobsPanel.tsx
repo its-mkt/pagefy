@@ -131,6 +131,38 @@ const STATE: Record<JobState, { label: string; tone: string; tip: string }> = {
 /** 스켈레톤 줄의 제목 자리 — 길이를 조금씩 달리해 실제 목록처럼 보이게 */
 const SKEL_NAMES = ['상세페이지 제품명 자리', '제품명 자리 표시', '상세페이지 제품 이름 자리 표시'];
 
+/** 아직 못 읽은 목록 자리 — 실제 줄과 같은 칸·글자·버튼을 그대로 쓰고 글자만 감춘다 (변환 이력·휴지통 공용) */
+function JobsSkeleton({ label, rows = 3 }: { label: string; rows?: number }) {
+  return (
+    <ul className="jobs__list" role="status" aria-label={label}>
+      {SKEL_NAMES.slice(0, Math.max(1, Math.min(rows, SKEL_NAMES.length))).map((_, i) => (
+        // 실제 줄과 같은 칸·글자·버튼을 그대로 쓰고 글자만 감춘다 → 높이·여백·칸 너비가 실제 목록과 같다
+        <li key={i} className="jobs__row jobs__row--skel" aria-hidden="true">
+          <span className="jobs__name">
+            <b>
+              <span className="skel">{SKEL_NAMES[i]}</span>
+            </b>
+            <small>
+              <span className="skel">{SKEL_NAMES[i]}.psd · 000.00MB</span>
+            </small>
+          </span>
+          <span className="badge skel">완료</span>
+          <span className="jobs__prog">
+            <span className="skel">섹션 00개</span>
+          </span>
+          <span className="jobs__time">
+            <span className="skel">00분 전</span>
+          </span>
+          <span className="jobs__acts">
+            <span className="btn btn--sm skel">열기</span>
+            <span className="btn btn--sm btn--icon skel">&nbsp;</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** 예전 작업엔 settings 가 비어 있을 수 있다 → 판매처를 모르면 빈 글자 */
 const known = (j: Job) => !!j.settings?.channel && !!CHANNEL_LABEL[j.settings.channel];
 /** 판매처 이름 (제품명 옆 배지) */
@@ -755,34 +787,7 @@ export default function JobsPanel(props: Props) {
           </button>
         </p>
       )}
-      {loading && !jobs.length && (
-        <ul className="jobs__list" role="status" aria-label="변환 이력 불러오는 중">
-          {[0, 1, 2].map((i) => (
-            // 실제 줄과 같은 칸·글자·버튼을 그대로 쓰고 글자만 감춘다 → 높이·여백·칸 너비가 실제 목록과 같다
-            <li key={i} className="jobs__row jobs__row--skel" aria-hidden="true">
-              <span className="jobs__name">
-                <b>
-                  <span className="skel">{SKEL_NAMES[i]}</span>
-                </b>
-                <small>
-                  <span className="skel">{SKEL_NAMES[i]}.psd · 000.00MB</span>
-                </small>
-              </span>
-              <span className="badge skel">완료</span>
-              <span className="jobs__prog">
-                <span className="skel">섹션 00개</span>
-              </span>
-              <span className="jobs__time">
-                <span className="skel">00분 전</span>
-              </span>
-              <span className="jobs__acts">
-                <span className="btn btn--sm skel">열기</span>
-                <span className="btn btn--sm btn--icon skel">&nbsp;</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {loading && !jobs.length && <JobsSkeleton label="변환 이력 불러오는 중" />}
       {/* 최근 작업(만들기 첫 화면)도 변환 내역과 같은 표 (2026-11-25 — 두 화면이 같은 칸·같은 단추로 읽히게). 최근 5건이라 정렬은 없이 최근 순 */}
       {jobs.length > 0 && (
         <div className="jtable__wrap">
@@ -946,7 +951,7 @@ export default function JobsPanel(props: Props) {
  * 줄마다 복원 · 영구 삭제, 체크박스로 여러 개를 골라 한꺼번에. 영구 삭제는 확인 창을 거친다 —
  * 이미지 서버가 있고 결과가 있는 작업이면 이미지 지우기 창(살아 있는 작업이 쓰는 파일 제외·쇼핑몰 확인)을 거치고, 「이미지는 남기고 기록만 영구 삭제」도 고를 수 있다
  */
-function TrashView({ trash, trashLoading, busy, onTrashClose, onRestore, onPurge, imageServer }: Props & { trash: Job[] }) {
+function TrashView({ trash, trashLoading, trashN, busy, onTrashClose, onRestore, onPurge, imageServer }: Props & { trash: Job[] }) {
   const [sel, setSel] = useState<Set<string>>(() => new Set());
   useEffect(() => {
     setSel((s) => {
@@ -1007,6 +1012,7 @@ function TrashView({ trash, trashLoading, busy, onTrashClose, onRestore, onPurge
           <ArrowLeft className="btn__ico" aria-hidden="true" /> 변환 이력
         </Button>
       </div>
+      {!trash.length && trashLoading && <JobsSkeleton label="휴지통 불러오는 중" rows={trashN || 3} />}
       {!trash.length && !trashLoading && <p className="hint jobs__empty">휴지통이 비었습니다.</p>}
       {/* 영구 삭제 = 이미지 서버 정리까지 — 누르기 전에 알 수 있게 (2026-11-26 사용자) */}
       {imageServer && trash.length > 0 && (
