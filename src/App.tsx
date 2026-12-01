@@ -571,7 +571,10 @@ export default function App() {
     if (session) {
       const uid = session.user.id;
       const cached = readLocal<{ uid: string; role: Role } | null>(ROLE_KEY, null);
-      if (cached?.uid === uid && canUse(cached.role)) setRole((prev) => prev ?? cached.role);
+      const remembered = cached?.uid === uid && canUse(cached.role) ? cached.role : null;
+      // 로그인이 잠깐 비었다 돌아온 경우(prev = 'guest', 토큰 갱신·같은 주소의 광고 인사이트 탭)에는 비로그인 값을 버린다 —
+      // 기억한 권한이 있으면 그것으로 바로 다시 열고, 없으면 null 로 두어 확인 중 창을 띄운다 (메뉴·목록만 빠진 화면이 남던 문제, 2026-12-01)
+      setRole((prev) => (canUse(prev) ? prev : (remembered ?? (prev === 'guest' ? null : prev))));
       fetchRole(session.access_token).then((r) => {
         setRole((prev) => r ?? (canUse(prev) ? prev : 'invalid'));
         if (r) writeLocal(ROLE_KEY, { uid, role: r });
@@ -1868,8 +1871,8 @@ export default function App() {
 
   // 토큰 갱신 중(role 확인 중)이라도 이미 로그인돼 있으면 작업 화면을 유지한다
   // 접속 관문 하나로 — checking: 처음 접속(기억한 권한 없음)에 로그인 상태를 읽거나 권한(whoami)을 묻는 중 → 작업 화면 위에 확인 중 창 (광고 인사이트와 같게)
-  // login: 로그인·승인 안내 화면. 'guest' 인데 세션이 있으면 토큰 갱신 중이라 작업 화면 유지
-  const gate = !AUTH || allowed ? null : !authReady || (session && role === null) ? 'checking' : session && role === 'guest' ? null : 'login';
+  // login: 로그인·승인 안내 화면. 세션이 있는데 권한이 아직 비로그인('guest')이면 로그인이 돌아와 다시 확인하는 중 → 이때도 확인 중 창 (광고 인사이트와 같은 기준)
+  const gate = !AUTH || allowed ? null : !authReady || (session && (role === null || role === 'guest')) ? 'checking' : 'login';
   const showLogin = gate === 'login';
 
   // 에디터 미리보기의 「지금 결과 불러오기」 — 복사 구간 + 채널에 맞는 에디터, 업로드 전 이미지는 미리보기에서만 브라우저 안 그림으로
