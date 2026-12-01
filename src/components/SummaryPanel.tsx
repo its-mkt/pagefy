@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Loaded } from '../App';
 import { Fold, Seg } from './ui';
+import { Spinner, Notice } from '@its-mkt/its-ui';
 
 export default function SummaryPanel({ loaded }: { loaded: Loaded }) {
   const { summary: s } = loaded;
@@ -21,9 +22,7 @@ export default function SummaryPanel({ loaded }: { loaded: Loaded }) {
           </ul>
         </div>
       ) : (
-        <div className="ready ready--ok">
-          <p className="ready__title">문제 없이 바로 만들 수 있습니다</p>
-        </div>
+        <Notice tone="ok" className="ready-notice">문제 없이 바로 만들 수 있습니다</Notice>
       )}
 
       <dl className="facts">
@@ -82,7 +81,7 @@ export default function SummaryPanel({ loaded }: { loaded: Loaded }) {
             />
             <div className="scrollimg">
               {view === 'notext' && !loaded.notextUrl ? (
-                <p className="hint scrollimg__wait"><span className="spinner" /> 글자 뺀 배경을 합성하는 중입니다… 몇 초 뒤 나타납니다.</p>
+                <p className="hint scrollimg__wait"><Spinner size="sm" label={null} /> 글자 뺀 배경을 합성하는 중입니다… 몇 초 뒤 나타납니다.</p>
               ) : (
                 <img src={view === 'composite' ? loaded.compositeUrl : loaded.notextUrl} alt={view === 'composite' ? 'PSD 합성 렌더' : '글자 뺀 배경 합성'} decoding="async" />
               )}

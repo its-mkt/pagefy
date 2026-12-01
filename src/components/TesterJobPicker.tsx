@@ -1,9 +1,9 @@
 // 에디터 테스트 「변환 내역에서 불러오기」 — 저장된 HTML 이 있는 작업을 검색·더 보기로 골라 불러온다 (2026-11-25 사용자: 20개 넘는 경우도)
-// 열고 닫기·바깥 클릭·Esc·포커스 되돌리기는 Radix Popover 가 맡는다 (PeriodPicker 와 같은 방식)
+// 열고 닫기·바깥 클릭·Esc·포커스 되돌리기는 its-ui Popover(Radix Popover 기반)가 맡는다
 import { useEffect, useRef, useState } from 'react';
-import { Popover } from 'radix-ui';
 import { platformLabel, type Job } from '../lib/jobs';
 import { ChevronDown } from 'lucide-react';
+import { TextInput, Button, Popover } from '@its-mkt/its-ui';
 
 const PAGE = 20;
 
@@ -55,16 +55,21 @@ export default function TesterJobPicker({ search, onPick, busy, value }: { searc
   };
 
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger className={`sel sel--sm tester__pick${value ? ' is-on' : ''}`} disabled={busy} aria-label={`변환 이력에서 불러오기: ${value || '고른 작업 없음'}`} title={value}>
-        <span className="sel__value">{busy ? '불러오는 중…' : value || '작업을 골라 불러오기'}</span>
-        <span className="sel__chev">
-          <ChevronDown />
-        </span>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content className="jpick" align="start" sideOffset={4} collisionPadding={8} aria-label="불러올 작업 고르기">
-          <input className="jpick__q" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="제품명·파일명·담당·메모 검색" aria-label="작업 검색" autoFocus />
+    <Popover
+      open={open}
+      onOpenChange={setOpen}
+      align="start"
+      className="jpick"
+      trigger={
+        <button type="button" className={`sel sel--sm tester__pick${value ? ' is-on' : ''}`} disabled={busy} aria-label={`변환 이력에서 불러오기: ${value || '고른 작업 없음'}`} title={value}>
+          <span className="sel__value">{busy ? '불러오는 중…' : value || '작업을 골라 불러오기'}</span>
+          <span className="sel__chev">
+            <ChevronDown />
+          </span>
+        </button>
+      }
+    >
+          <TextInput className="jpick__q" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="제품명·파일명·담당·메모 검색" aria-label="작업 검색" autoFocus />
           <ul className="jpick__list" aria-busy={loading}>
             {list.map((j) => (
               <li key={j.id}>
@@ -89,13 +94,11 @@ export default function TesterJobPicker({ search, onPick, busy, value }: { searc
           <div className="jpick__foot">
             <span>{loading ? '불러오는 중…' : `${list.length}개${more ? ' 이상' : ''}`}</span>
             {more && (
-              <button type="button" className="link-btn" disabled={loading} onClick={loadMore}>
+              <Button variant="link" disabled={loading} onClick={loadMore}>
                 더 보기
-              </button>
+              </Button>
             )}
           </div>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+    </Popover>
   );
 }

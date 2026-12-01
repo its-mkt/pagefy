@@ -1,7 +1,7 @@
 // 관리 화면 (주소 #admin, 광고 인사이트 역할 admin 만) — 이번 달 비용·월 상한, 사용·실패 기록
 // 숫자는 함수가 DB(pagefy_runs·settings)에서 모은다 (core/ops.ts). 로컬은 MOCK=1 일 때 예시 숫자
 import { useCallback, useEffect, useState } from 'react';
-import { Button } from './Button';
+import { Button, TextInput, StatusBadge } from '@its-mkt/its-ui';
 import { type AdminStats, BUDGET_WARN_RATIO, monthKST, nextMonth } from '../../shared/ops';
 import { fetchAdminStats, saveAdminSettings } from '../lib/api';
 import { when } from '../lib/time';
@@ -64,11 +64,11 @@ export default function AdminPanel({ onChanged }: { onChanged?: () => void }) {
       <div className="admin__head">
         <h2 id="admin-title" className="panel__title">관리</h2>
         <div className="admin__month" role="group" aria-label="달 고르기">
-          <Button type="button" size="sm" icon aria-label="이전 달" onClick={() => setMonth((m) => nextMonth(m, -1))}>
+          <Button type="button" size="sm" iconOnly aria-label="이전 달" onClick={() => setMonth((m) => nextMonth(m, -1))}>
             ‹
           </Button>
           <b>{month.replace('-', '년 ')}월</b>
-          <Button type="button" size="sm" icon aria-label="다음 달" disabled={thisMonth} onClick={() => setMonth((m) => nextMonth(m, 1))}>
+          <Button type="button" size="sm" iconOnly aria-label="다음 달" disabled={thisMonth} onClick={() => setMonth((m) => nextMonth(m, 1))}>
             ›
           </Button>
           <Button type="button" size="sm" disabled={loading} onClick={() => load(month)}>
@@ -140,7 +140,7 @@ export default function AdminPanel({ onChanged }: { onChanged?: () => void }) {
               <div className="admin__row">
                 <label className="admin__cap">
                   $
-                  <input type="number" min={1} max={10000} step={10} value={capInput} onChange={(e) => setCapInput(e.target.value)} aria-label="월 상한 (달러)" />
+                  <TextInput type="number" min={1} max={10000} step={10} value={capInput} onChange={(e) => setCapInput(e.target.value)} aria-label="월 상한 (달러)" />
                 </label>
                 <Button type="button" size="sm" disabled={saving || !capValid || cap === b.capUsd} onClick={() => save({ capUsd: cap }, `월 상한을 $${cap} 로 바꿨습니다.`)}>
                   상한 바꾸기
@@ -218,7 +218,7 @@ export default function AdminPanel({ onChanged }: { onChanged?: () => void }) {
                 {stats.failures.map((f, i) => (
                   <li key={i}>
                     <span className="admin__when">{when(f.at)}</span>
-                    <span className="badge badge--error">{KIND[f.kind ?? 'other'] ?? f.kind}</span>
+                    <StatusBadge level="error" size="sm">{KIND[f.kind ?? 'other'] ?? f.kind}</StatusBadge>
                     <span>
                       <b>{f.product || '(제품명 없음)'}</b> · {f.email} · {f.action === 'plan' ? '구조 계획' : f.action === 'review' ? '마크업 재검증' : '섹션'}
                       {f.durationMs ? ` · ${Math.round(f.durationMs / 1000)}초` : ''}

@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { Plus } from 'lucide-react';
-import { Button } from './Button';
+import { Button, StatusBadge, HeaderNav } from '@its-mkt/its-ui';
 import type { HealthInfo } from '../../shared/types';
 import { BUDGET_WARN_RATIO, type BudgetInfo } from '../../shared/ops';
 import { CLOUD } from '../lib/api';
@@ -62,8 +62,12 @@ export default function Header({ health, error, user, onLogout, onNewPsd, newPsd
       </Tip>
       {/* 메뉴는 몇 개뿐이라 사이드바 대신 머리 안 탭으로 (결과 미리보기·변환 내역 거르기에 화면 폭을 다 쓰려고) */}
       {view && onView && (
-        <nav className="header__nav" aria-label="메뉴">
-          {(
+        <HeaderNav
+          className="header__nav"
+          aria-label="메뉴"
+          // 작업 페이지(job)는 메뉴에 없는 화면 — 어느 메뉴도 켜지 않는다. 목록은 「변환 내역」 메뉴를 눌러 본다 (2026-11-26 사용자)
+          active={view}
+          items={(
             [
               // 메뉴 이름 (2026-11-26 사용자) — 변환 · 변환 이력 · 도움말.
               // 「쇼핑몰 미리보기」는 메뉴에서 뺐다 (2026-11-30) — 결과 화면의 「에디터 미리보기」 모달과 같은 화면이라. 직접 붙여넣기는 변환 이력 머리의 단추로
@@ -72,32 +76,26 @@ export default function Header({ health, error, user, onLogout, onNewPsd, newPsd
               ['jobs', '변환 이력', '#jobs'],
               ['help', '도움말', '#help'],
             ] as const
-          ).map(([v, label, hash]) => (
-            <a
-              key={v}
-              href={`${window.location.pathname}${hash}`}
-              // 작업 페이지(job)는 메뉴에 없는 화면 — 어느 메뉴도 켜지 않는다. 목록은 「변환 내역」 메뉴를 눌러 본다 (2026-11-26 사용자)
-              className={`header__tab${view === v ? ' is-on' : ''}`}
-              aria-current={view === v ? 'page' : undefined}
-              onClick={(e) => {
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-                e.preventDefault();
-                // 「변환」은 로고와 같다 (2026-11-27 사용자): 다른 화면이면 변환 화면으로 돌아오고, 변환 화면에서 누르면 첫 화면(PSD 올리기 + 최근 작업).
-                // 만드는 중·읽는 중에는 goHome 이 그대로 둔다
-                if (v === 'work' && onHome) onHome();
-                else onView(v);
-              }}
-            >
-              {label}
-            </a>
-          ))}
-        </nav>
+          ).map(([v, label, hash]) => ({
+            key: v,
+            label,
+            href: `${window.location.pathname}${hash}`,
+            onClick: (e: React.MouseEvent<HTMLAnchorElement>) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+              e.preventDefault();
+              // 「변환」은 로고와 같다 (2026-11-27 사용자): 다른 화면이면 변환 화면으로 돌아오고, 변환 화면에서 누르면 첫 화면(PSD 올리기 + 최근 작업).
+              // 만드는 중·읽는 중에는 goHome 이 그대로 둔다
+              if (v === 'work' && onHome) onHome();
+              else onView(v);
+            },
+          }))}
+        />
       )}
       <div className="header__status">
-        {error && <span className="badge badge--error">{error}</span>}
+        {error && <StatusBadge level="error" size="sm">{error}</StatusBadge>}
         {/* 담당자에게는 문제가 있을 때만 눈에 띄게. 평소에는 규칙 수정 시각만 흐리게 (모델 등 자세한 값은 마우스를 올리면) */}
-        {health?.mock && <span className="badge badge--warn">MOCK 모드 (Claude 호출 안 함)</span>}
-        {health && !health.mock && !health.hasKey && <span className="badge badge--error">{CLOUD ? "API 키 미등록 (Supabase 비밀값)" : "API 키 없음 (.env)"}</span>}
+        {health?.mock && <StatusBadge level="warn" size="sm">MOCK 모드 (Claude 호출 안 함)</StatusBadge>}
+        {health && !health.mock && !health.hasKey && <StatusBadge level="error" size="sm">{CLOUD ? "API 키 미등록 (Supabase 비밀값)" : "API 키 없음 (.env)"}</StatusBadge>}
         {health && !CLOUD && health.rules.fallback && <Tip content={health.rules.source}><span className="badge badge--warn" tabIndex={0}>규칙: 공유 폴더 접근 불가 → 로컬 사본</span></Tip>}
         {/* 쓰는 Claude 모델·생각 깊이(effort)와 이번 달 남은 한도를 한 칩에 (2026-11-27 사용자: 따로 두지 말고 합치고 글자 강약으로만 구분).
             남은 한도 = Pagefy 월 상한 대비 이번 달 사용액 (Anthropic 계정 잔액이 아님). 규칙 출처·수정 시각·사용액은 마우스를 올리면 */}

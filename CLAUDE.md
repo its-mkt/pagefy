@@ -16,4 +16,6 @@
 - 환경변수는 `PAGEFY_*` 를 쓴다 (`CLAUDE_*` 는 Claude Code 환경변수와 겹침).
 - 확인: `yarn typecheck`, `yarn build`, 화면은 `MOCK=1 yarn dev` 로 PSD를 올려 끝까지 흐름 확인.
 - 위치 대조(`src/lib/layoutCheck.ts`)를 고치면 기존 검증본 `\\192.168.1.254\마케팅팀\A_상세페이지\아이티켓\ZGX Nano AI Station\` HTML·PSD 로 다시 재서 104/104 통과(못 찾음 11개 = 이미지로 구운 숫자 라벨)가 유지되는지 본다.
+- 화면 공용 부품은 사내 라이브러리 `@its-mkt/its-ui`(`~` 범위, 2026-12-01 적용)를 먼저 쓴다 — Button·ButtonLink·TextInput·Textarea·Checkbox(`CheckField`)·SegmentedControl(`Seg`)·RadioGroup·Spinner·StatusBadge·Notice·EmptyState·Pagination·DatePicker·Popover·ConfirmDialog·HeaderNav·Avatar·SortIcon, 묶음 제목 없는 `Select` 는 its-ui Dropdown 으로 그린다. 색은 `_tokens.scss` semantic 이 `--its-*` 에 잇고 새 규칙도 `--acc`·`--ink` 별칭을 쓴다 (`--indigo-*` 직접 쓰지 않음).
+  its-ui 컴포넌트에 기능이 없어 **Radix 동작 + its-ui 클래스(모양)** 로 둔 것: 창(`.its-modal`, 포커스 가두기), 메뉴(`.its-action-menu-*`, 설명줄·구분선·하위 메뉴), 결과 탭(`.its-tabs`, tablist), 패널(`.its-card`, section·ref), 말풍선 안 배지(`.badge`), 창 안 선택 상자(`Select layered` — Dropdown 은 Esc 가 창까지 닫음), 늘 떠 있는 주의 문단(`role="note"` — Notice warn 은 role=alert). its-ui 에 없는 범용 기능이 필요하면 pagefy 에 새로 만들지 말고 its-ui 에 추가를 제안한다. its-ui `Button` 기본 type 은 `button` — 폼 제출 단추는 `type="submit"` 을 꼭 쓴다. minor 를 올릴 때는 CHANGELOG 의 BREAKING 을 본다.
 - 아이콘은 모두 `lucide-react` 컴포넌트를 쓴다 (사용자 지시 2026-11-25). SVG 를 직접 그리거나 아이콘 파일을 따로 만들지 않는다. 크기는 쓰는 곳의 class(예: `btn__ico`)로 정한다.

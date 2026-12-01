@@ -2,6 +2,7 @@ import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { fmtBytes } from '../lib/util';
 import { Check, FileUp } from 'lucide-react';
 import { useElapsed } from '../lib/time';
+import { Spinner } from '@its-mkt/its-ui';
 
 /** PSD 열기 단계 — 워커·App 이 보내는 진행 문구의 앞부분으로 몇 번째 단계인지 안다 (psd.worker.ts · App.openPsd) */
 const STEPS = [
@@ -19,7 +20,7 @@ function LoadSteps({ message }: { message: string }) {
   return (
     <div className="upload__busy" role="status" aria-live="polite">
       <p className="upload__now">
-        <span className="spinner" /> {message}
+        <Spinner size="sm" label={null} /> {message}
         {sec >= 3 && <span className="upload__sec">{sec}초</span>}
       </p>
       {at >= 0 && (

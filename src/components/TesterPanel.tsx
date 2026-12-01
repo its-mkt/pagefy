@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog } from 'radix-ui';
 import { X } from 'lucide-react';
-import { Button } from './Button';
+import { Button, StatusBadge, type StatusLevel, Notice, EmptyState } from '@its-mkt/its-ui';
 import { EDITORS, editorOf, godoWidthNote, isGif, previewDoc, simulate, type EditorId, type EditorProfile, type Evidence, type SimChange } from '../lib/editorSim';
 import { copySection } from '../lib/output';
 import { readLocal, writeLocal } from '../lib/util';
@@ -32,11 +32,11 @@ export interface TesterSource {
 const STORE_KEY = 'pagefy.tester.editor';
 const DRAFT_KEY = 'pagefy.tester.draft';
 
-const LEVEL: Record<SimChange['level'], [string, string]> = {
-  removed: ['지워짐', 'badge--error'],
-  changed: ['바뀜', 'badge--warn'],
-  error: ['규칙 위반', 'badge--error'],
-  warn: ['주의', 'badge--warn'],
+const LEVEL: Record<SimChange['level'], [string, StatusLevel]> = {
+  removed: ['지워짐', 'error'],
+  changed: ['바뀜', 'warn'],
+  error: ['규칙 위반', 'error'],
+  warn: ['주의', 'warn'],
 };
 
 const EV_TIP: Record<Evidence, string> = {
@@ -214,9 +214,7 @@ export default function TesterPanel({
         </h2>
         {onClose && (
           <Tip content="닫기 (Esc) — 보던 결과 화면으로">
-            <button type="button" className="btn btn--icon" aria-label="닫기" onClick={onClose}>
-              <X className="btn__ico" />
-            </button>
+            <Button iconOnly icon={X} aria-label="닫기" onClick={onClose} />
           </Tip>
         )}
       </div>
@@ -245,6 +243,7 @@ export default function TesterPanel({
           {!godo && (
             <Select
               size="sm"
+              layered
               aria-label="오픈마켓 플랫폼"
               value={editorId}
               onChange={(id) => {
@@ -338,7 +337,7 @@ export default function TesterPanel({
           <div className="tester__actions">
             {current && (
               <Tip content={`지금 결과(${current.label})의 복사 구간을 넣고 그 채널로 맞춥니다`}>
-                <Button type="button" size="sm" variant="soft" onClick={loadCurrent}>
+                <Button type="button" size="sm" onClick={loadCurrent}>
                   지금 결과 불러오기
                 </Button>
               </Tip>
@@ -367,7 +366,7 @@ export default function TesterPanel({
               </Button>
             )}
             {undo && input === undo.after && (
-              <Button type="button" size="sm" variant="soft" onClick={() => { setHistKey((k) => k + 1); setInput(undo.input); setSource(undo.source); setUndo(null); }}>
+              <Button type="button" size="sm" onClick={() => { setHistKey((k) => k + 1); setInput(undo.input); setSource(undo.source); setUndo(null); }}>
                 되돌리기
               </Button>
             )}
@@ -398,7 +397,7 @@ export default function TesterPanel({
           <div className="tester__report" aria-live="polite">
             <h3>저장하면 바뀌는 것</h3>
             {!sim && <p className="hint">HTML 을 붙여넣으면 여기에 나옵니다.</p>}
-            {sim && !sim.changes.length && <p className="tester__clean">이 플랫폼 기준으로 지워지거나 문제 되는 곳이 없습니다. 첫 등록 때는 실제 상품 화면도 확인하세요.</p>}
+            {sim && !sim.changes.length && <Notice tone="ok" className="tester__clean">이 플랫폼 기준으로 지워지거나 문제 되는 곳이 없습니다. 첫 등록 때는 실제 상품 화면도 확인하세요.</Notice>}
             {sim && !!sim.changes.length && (
               <>
                 <p className="hint">
@@ -407,7 +406,7 @@ export default function TesterPanel({
                 <ul className="tester__changes">
                   {sim.changes.map((c, i) => (
                     <li key={i} className={c.strict ? 'is-strict' : ''}>
-                      <span className={`badge ${LEVEL[c.level][1]}`}>{LEVEL[c.level][0]}</span>
+                      <StatusBadge level={LEVEL[c.level][1]} size="sm">{LEVEL[c.level][0]}</StatusBadge>
                       <div>
                         <b>{c.what}</b> <span className="tester__n">{c.count}곳</span>
                         <Ev ev={c.ev} />
@@ -442,6 +441,7 @@ export default function TesterPanel({
         {/* 불러온 결과의 판매처 묶음과 고른 에디터가 다르면 알린다 — 고도몰 결과(<style>·글꼴 블록)를 오픈마켓 에디터로 보면 CSS 가 글자로 쏟아지는 게 정상 흉내라 헷갈린다 */}
         {source && editorOf(source.editor).group !== p.group && (
           <p className="tester__mismatch" role="note">
+            {/* its-ui Notice 는 warn 이면 role="alert" 라, 늘 떠 있는 안내는 같은 색의 문단(role="note")으로 둔다 */}
             불러온 결과는 <b>{editorOf(source.editor).group}</b>용인데 <b>{p.group}</b> 에디터({p.label})로 보고 있습니다. {p.group}에 올리려면 변환 이력의 「⋯ → 다른 판매처용으로 복제」로 {p.group}용 결과를 만들어 불러오세요.
           </p>
         )}
@@ -452,7 +452,7 @@ export default function TesterPanel({
             <Frame key={`m-${p.id}-${capture}`} doc={mobileDoc} width={capture ? p.pcWidth : 360} scaleTo={capture ? 360 : undefined} p={p} mobile freezeGif={capture} />
           )
         ) : (
-          <div className="tester__empty">HTML 을 붙여넣으면 이 플랫폼 상세 영역 폭으로 보여 줍니다.</div>
+          <EmptyState className="tester__empty" message="HTML 을 붙여넣으면 이 플랫폼 상세 영역 폭으로 보여 줍니다." />
         )}
         {screen === 'mobile' && sim && (
           <p className="hint">
@@ -632,12 +632,12 @@ function Frame({ doc, width, scaleTo, p, mobile, freezeGif }: { doc: string; wid
       )}
       {m && (m.overflow > 0 || m.broken.length > 0 || m.tall.length > 0 || m.wide.length > 0 || tooTall || folded) && (
         <ul className="tester__measure">
-          {m.overflow > 0 && <li><span className="badge badge--error">가로 넘침</span> 상세 영역보다 {m.overflow}px 넓어 가로 스크롤이 생기거나 잘립니다 — 고정 폭(width:…px)이 상세 폭보다 큰 곳을 줄이세요.</li>}
-          {m.wide.length > 0 && <li><span className="badge badge--warn">넓은 이미지</span> 상세 영역보다 넓게 보이는 이미지 {m.wide.length}개: {m.wide.slice(0, 3).join(', ')}</li>}
-          {m.broken.length > 0 && <li><span className="badge badge--warn">안 뜬 이미지</span> {m.broken.length}개: {m.broken.slice(0, 3).join(', ')} — 아직 이미지 서버에 올리지 않았거나 주소가 틀렸습니다.</li>}
-          {m.tall.length > 0 && <li><span className="badge badge--warn">긴 이미지</span> 세로가 가로의 3배를 넘는 이미지 {m.tall.length}개: {m.tall.slice(0, 3).join(', ')} — ESM 「이미지 업로드」 규칙(1:3 이상 등록 불가) [공식]. HTML 안 외부 이미지에도 적용되는지는 공식 문장이 없습니다.</li>}
-          {tooTall && <li><span className="badge badge--error">너무 김</span> 상세 높이 {m.height.toLocaleString()}px — 세로 {p.maxHeight!.px.toLocaleString()}px 이상은 등록 불가 [{p.maxHeight!.ev}]</li>}
-          {folded && <li><span className="badge badge--warn">접힘</span> 상세 높이 {m.height.toLocaleString()}px — {((mobile && p.fold!.mobileOver) || p.fold!.over).toLocaleString()}px 를 넘어 처음에는 {mobile ? `${(p.fold!.mobile ?? p.fold!.pc)!.toLocaleString()}px` : `${(p.fold!.pc ?? p.fold!.mobile)!.toLocaleString()}px`}까지만 보이고 「펼쳐보기」를 눌러야 나머지가 보입니다 [{p.fold!.ev}] — 첫 화면 안에 핵심을 두세요.</li>}
+          {m.overflow > 0 && <li><StatusBadge level="error" size="sm">가로 넘침</StatusBadge> 상세 영역보다 {m.overflow}px 넓어 가로 스크롤이 생기거나 잘립니다 — 고정 폭(width:…px)이 상세 폭보다 큰 곳을 줄이세요.</li>}
+          {m.wide.length > 0 && <li><StatusBadge level="warn" size="sm">넓은 이미지</StatusBadge> 상세 영역보다 넓게 보이는 이미지 {m.wide.length}개: {m.wide.slice(0, 3).join(', ')}</li>}
+          {m.broken.length > 0 && <li><StatusBadge level="warn" size="sm">안 뜬 이미지</StatusBadge> {m.broken.length}개: {m.broken.slice(0, 3).join(', ')} — 아직 이미지 서버에 올리지 않았거나 주소가 틀렸습니다.</li>}
+          {m.tall.length > 0 && <li><StatusBadge level="warn" size="sm">긴 이미지</StatusBadge> 세로가 가로의 3배를 넘는 이미지 {m.tall.length}개: {m.tall.slice(0, 3).join(', ')} — ESM 「이미지 업로드」 규칙(1:3 이상 등록 불가) [공식]. HTML 안 외부 이미지에도 적용되는지는 공식 문장이 없습니다.</li>}
+          {tooTall && <li><StatusBadge level="error" size="sm">너무 김</StatusBadge> 상세 높이 {m.height.toLocaleString()}px — 세로 {p.maxHeight!.px.toLocaleString()}px 이상은 등록 불가 [{p.maxHeight!.ev}]</li>}
+          {folded && <li><StatusBadge level="warn" size="sm">접힘</StatusBadge> 상세 높이 {m.height.toLocaleString()}px — {((mobile && p.fold!.mobileOver) || p.fold!.over).toLocaleString()}px 를 넘어 처음에는 {mobile ? `${(p.fold!.mobile ?? p.fold!.pc)!.toLocaleString()}px` : `${(p.fold!.pc ?? p.fold!.mobile)!.toLocaleString()}px`}까지만 보이고 「펼쳐보기」를 눌러야 나머지가 보입니다 [{p.fold!.ev}] — 첫 화면 안에 핵심을 두세요.</li>}
         </ul>
       )}
     </>
@@ -675,9 +675,9 @@ export function TesterDialog({
   return (
     <Dialog.Root open={!!src} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="dlg__overlay" />
+        <Dialog.Overlay className="its-modal-backdrop its-dialog-backdrop" />
         <Dialog.Content
-          className="dlg dlg--wide"
+          className="its-modal its-dialog its-dialog--wide"
           aria-describedby={undefined}
           // 첫 단추(닫기 ✕)에 초점이 가면 툴팁이 함께 떠서 — 창 자체에 초점 (Esc 는 그대로)
           onOpenAutoFocus={(e) => {

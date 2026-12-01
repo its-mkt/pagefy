@@ -1,8 +1,10 @@
-// 공용 화면 객체 — Radix Primitives(radix-ui) 위에 우리 모양(모서리 0 · 토큰 색)을 입힌다. 스타일은 styles/_radix.scss
-// 동작(키보드·포커스·접근성 속성·바깥 클릭)은 Radix 가 맡고, 여기서는 모양과 쓰기 쉬운 props 만 정한다
+// 공용 화면 객체 — 사내 공용 라이브러리 its-ui(@its-mkt/its-ui)에 있는 것은 그것을 쓰고(체크박스·세그먼트, 2026-12-01),
+// 없는 것(접기·ReactNode 말풍선 설명)만 Radix Primitives(radix-ui) 위에 우리 모양을 입힌다. 스타일은 styles/_radix.scss
+// its-ui 를 감싼 함수는 화면 코드가 쓰던 props 를 그대로 받아 넘기는 얇은 이음새다
 import type { ReactNode } from 'react';
-import { Checkbox, Collapsible, ToggleGroup, Tooltip } from 'radix-ui';
-import { Check, ChevronRight, Minus } from 'lucide-react';
+import { Collapsible, Tooltip } from 'radix-ui';
+import { ChevronRight } from 'lucide-react';
+import { Checkbox, SegmentedControl } from '@its-mkt/its-ui';
 
 /**
  * 접어 두는 영역 (예전 <details>/<summary>). className 은 바깥 묶음에 그대로 붙어 기존 여백 규칙(.fold · .more · .raw …)을 쓴다.
@@ -20,18 +22,9 @@ export function Fold({ summary, className, defaultOpen, children }: { summary: R
   );
 }
 
-/** 글자가 붙은 체크박스 (label 전체를 눌러도 바뀐다). checked='indeterminate' = 일부만 고름 (「–」 표시, 표 머리줄 전체 고르기용) */
+/** 글자가 붙은 체크박스 (its-ui Checkbox, .its-check — 글자를 눌러도 바뀐다). checked='indeterminate' = 일부만 고름 (「–」 표시, 표 머리줄 전체 고르기용) */
 export function CheckField({ checked, onChange, children, className, disabled }: { checked: boolean | 'indeterminate'; onChange: (v: boolean) => void; children: ReactNode; className?: string; disabled?: boolean }) {
-  return (
-    <label className={`ck${className ? ` ${className}` : ''}${disabled ? ' is-off' : ''}`}>
-      <Checkbox.Root className="ck__box" checked={checked} onCheckedChange={(v) => onChange(v === true)} disabled={disabled}>
-        <Checkbox.Indicator className="ck__mark">
-          {checked === 'indeterminate' ? <Minus /> : <Check />}
-        </Checkbox.Indicator>
-      </Checkbox.Root>
-      <span className="ck__text">{children}</span>
-    </label>
-  );
+  return <Checkbox className={className} checked={checked} onCheckedChange={(v) => onChange(v === true)} disabled={disabled} label={children} />;
 }
 
 /**
@@ -70,21 +63,7 @@ export function TipWrap({ content, disabled, children, side }: { content: ReactN
   );
 }
 
-/** 몇 개 중 하나 고르기 단추 묶음 (.seg) — 고른 것을 다시 눌러도 꺼지지 않는다. 화살표 키로 옮겨 다닌다 */
+/** 몇 개 중 하나 고르기 단추 묶음 (its-ui SegmentedControl, .its-segmented) — 고른 것을 다시 눌러도 바뀌지 않는다 */
 export function Seg<V extends string>({ value, onChange, items, className, ...rest }: { value: V; onChange: (v: V) => void; items: { value: V; label: ReactNode }[]; className?: string; 'aria-label': string }) {
-  return (
-    <ToggleGroup.Root
-      type="single"
-      className={`seg${className ? ` ${className}` : ''}`}
-      value={value}
-      onValueChange={(v) => v && v !== value && onChange(v as V)}
-      aria-label={rest['aria-label']}
-    >
-      {items.map((it) => (
-        <ToggleGroup.Item key={it.value} value={it.value} className="seg__item">
-          {it.label}
-        </ToggleGroup.Item>
-      ))}
-    </ToggleGroup.Root>
-  );
+  return <SegmentedControl<V> className={className} value={value} onChange={(v) => v !== value && onChange(v)} options={items} aria-label={rest['aria-label']} />;
 }

@@ -108,7 +108,7 @@
   font: inherit;
   cursor: pointer;
   &:hover .stepper__label { text-decoration: underline; text-underline-offset: 3px; }
-  &:focus-visible { outline: 2px solid var(--indigo-8); outline-offset: 4px; }
+  &:focus-visible { outline: 2px solid var(--acc); outline-offset: 4px; }
 }
 // 지난 단계를 보는 중 — 그 단계 이름을 진하게 (지금 진행 단계 동그라미는 그대로 채워 둠)
 .stepper__item.is-shown:not(.is-cur) { color: var(--ink); font-weight: 700; }

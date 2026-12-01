@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button } from './components/Button';
+import { Button } from '@its-mkt/its-ui';
 import type { Session } from '@supabase/supabase-js';
 import { GODO_TARGET_LABEL, TEST_FOLDER, boardIdOk, boardLabel, pickBoard, type GenerateMeta, type HealthInfo, type PlanBundle, type PsdSummary, type RevisionImage, type SectionRequest, type UsageInfo, imageBaseUrl } from '../shared/types';
 import { AUTH, CLOUD, collect, fetchHealth, isNoResponse, uploadCheck, uploadFiles, uploadTargetFor, uploadRemove, uploadVerify, type UploadedItem, type UploadTarget } from './lib/api';
@@ -2034,9 +2034,9 @@ export default function App() {
                   {budget.blocked ? ' — 이미 만든 결과는 열고 복사할 수 있습니다. Pagefy 관리자에게 한도 해제를 요청하세요.' : ' — 한도에 닿으면 새로 만들 수 없습니다.'}
                 </span>
                 {role === 'admin' && view !== 'admin' && (
-                  <button type="button" className="link-btn" onClick={() => setView('admin')}>
+                  <Button variant="link" onClick={() => setView('admin')}>
                     관리자 화면에서 보기
-                  </button>
+                  </Button>
                 )}
               </p>
             )}

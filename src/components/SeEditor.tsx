@@ -8,6 +8,7 @@ import { Tip } from './ui';
 import { Popover } from 'radix-ui';
 import { Check, ChevronDown, Info, Redo2, Undo2 } from 'lucide-react';
 import { historyKey, useEditHistory, type EditHistory } from '../lib/useEditHistory';
+import { Button } from '@its-mkt/its-ui';
 
 /** Editor 탭 안내 (도구 막대의 ⓘ 에 뜬다) */
 const EDITOR_NOTE = 'Editor 탭에서는 글자를 바로 고치고 위 도구로 꾸며 볼 수 있습니다 (테스트라 쇼핑몰에는 저장되지 않음). 고도몰은 <style> 을 지우지 않지만, 여기서 저장하면 www.·http:// 글자가 자동 링크가 됩니다.';
@@ -279,6 +280,7 @@ export function SeToolbar({ api, enabled, active, onGoEditor, common = false, hi
         <>
           <Select<string>
             size="sm"
+            layered
             className="edsim__pick"
             aria-label="글꼴"
             disabled={!enabled}
@@ -325,9 +327,9 @@ export function SeToolbar({ api, enabled, active, onGoEditor, common = false, hi
         <span className="edsim__off">
           꾸미기 도구는 Editor 탭에서 쓸 수 있습니다
           {onGoEditor && (
-            <button type="button" className="link-btn" onClick={onGoEditor}>
+            <Button variant="link" onClick={onGoEditor}>
               Editor 탭으로
-            </button>
+            </Button>
           )}
         </span>
       )}

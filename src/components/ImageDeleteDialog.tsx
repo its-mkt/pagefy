@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button } from './Button';
+import { Button, Spinner, TextInput } from '@its-mkt/its-ui';
 import { Dialog } from 'radix-ui';
 import { imageBaseUrl } from '../../shared/types';
 import { fullJob, jobsInFolder, setUploaded, type Job } from '../lib/jobs';
@@ -209,14 +209,14 @@ export default function ImageDeleteDialog({ jobs, onClose, after, onChanged }: {
   return (
     <Dialog.Root open={!!jobs?.length} onOpenChange={(o) => !o && !busy && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="dlg__overlay" />
-        <Dialog.Content className="dlg imgdel" onEscapeKeyDown={(e) => busy && e.preventDefault()} onPointerDownOutside={(e) => busy && e.preventDefault()}>
-          <Dialog.Title className="dlg__title">{after ? after.title : '이미지 서버에서 지우기'}</Dialog.Title>
+        <Dialog.Overlay className="its-modal-backdrop its-dialog-backdrop" />
+        <Dialog.Content className="its-modal its-dialog imgdel" onEscapeKeyDown={(e) => busy && e.preventDefault()} onPointerDownOutside={(e) => busy && e.preventDefault()}>
+          <Dialog.Title className="its-modal-title">{after ? after.title : '이미지 서버에서 지우기'}</Dialog.Title>
           <Dialog.Description className="dlg__sub">{title}</Dialog.Description>
 
           {step.kind === 'loading' && (
             <p className="imgdel__wait">
-              <span className="spinner" aria-hidden="true" /> 서버에 올라간 이미지와 같은 폴더를 쓰는 작업을 확인하는 중…
+              <Spinner size="sm" label={null} /> 서버에 올라간 이미지와 같은 폴더를 쓰는 작업을 확인하는 중…
             </p>
           )}
           {(step.kind === 'blocked' || step.kind === 'error') && <p className="msg msg--error" role="alert">{step.message}</p>}
@@ -277,7 +277,7 @@ export default function ImageDeleteDialog({ jobs, onClose, after, onChanged }: {
                     <span>
                       {many ? '고른 작업 모두 쇼핑몰에 붙여넣지 않았거나 이미 내린 상품일 때만 지우세요.' : '쇼핑몰에 붙여넣지 않았거나 이미 내린 상품일 때만 지우세요.'} 계속하려면 <b>{CONFIRM_WORD}</b>를 입력하세요.
                     </span>
-                    <input
+                    <TextInput
                       value={typed}
                       onChange={(e) => setTyped(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && sure && void run()}
@@ -296,7 +296,7 @@ export default function ImageDeleteDialog({ jobs, onClose, after, onChanged }: {
 
           {step.kind === 'deleting' && (
             <p className="imgdel__wait">
-              <span className="spinner" aria-hidden="true" /> 지우는 중… {step.done}/{step.total}
+              <Spinner size="sm" label={null} /> 지우는 중… {step.done}/{step.total}
             </p>
           )}
 

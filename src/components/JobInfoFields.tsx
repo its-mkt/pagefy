@@ -2,6 +2,7 @@
 // 값은 작업의 note 에 따로 저장된다 (만들기 설정과 별개 — Claude 에 보내지 않고 마크업 결과·이어서 만들기에도 영향 없음)
 import { okLink, type JobNote } from '../lib/jobs';
 import { CheckField } from './ui';
+import { TextInput } from '@its-mkt/its-ui';
 
 /** 메모 최대 글자 수 (변환 내역 한 줄에 보이는 정도) */
 export const MEMO_MAX = 120;
@@ -22,7 +23,7 @@ export default function JobInfoFields({ value: v, onChange, showError }: { value
       <div className="jobinfo__pair">
       <label>
         <span>담당자 <em className="req" title="필수 입력">*</em></span>
-        <input
+        <TextInput
           value={v.assignee ?? ''}
           data-field="assignee"
           data-attn={whoEmpty || undefined}
@@ -40,13 +41,13 @@ export default function JobInfoFields({ value: v, onChange, showError }: { value
       </label>
       <label>
         <span>메모 (선택)</span>
-        <input value={v.memo ?? ''} maxLength={MEMO_MAX} onChange={(e) => onChange({ ...v, memo: e.target.value })} placeholder="예) 리뉴얼 시안 2차 / 쿠팡 폭 확인용" />
+        <TextInput value={v.memo ?? ''} maxLength={MEMO_MAX} onChange={(e) => onChange({ ...v, memo: e.target.value })} placeholder="예) 리뉴얼 시안 2차 / 쿠팡 폭 확인용" />
       </label>
       </div>
       {/* 쇼핑몰에 등록한 상품 페이지 — 넣으면 변환 내역에 「등록됨」 링크. 주소 모양이 아니면 빨간 테두리 (저장은 막지 않고 알림만) */}
       <label className="form__wide">
         <span>등록한 페이지 링크 (선택)</span>
-        <input
+        <TextInput
           type="url"
           value={v.link ?? ''}
           className={okLink(v.link) ? '' : 'is-bad'}
