@@ -25,7 +25,7 @@ import { CHANNEL_LABEL } from '../shared/types';
 import { MARKETS } from '../shared/markets';
 import ReplacePsdDialog from './components/ReplacePsdDialog';
 import JobsPanel from './components/JobsPanel';
-import LoginPanel from './components/LoginPanel';
+import LoginPanel, { AccessChecking } from './components/LoginPanel';
 import UploadPanel from './components/UploadPanel';
 import DropGuard from './components/DropGuard';
 import SummaryPanel from './components/SummaryPanel';
@@ -1849,7 +1849,10 @@ export default function App() {
   }, [running]);
 
   // 토큰 갱신 중(role 확인 중)이라도 이미 로그인돼 있으면 작업 화면을 유지한다
-  const showLogin = AUTH && authReady && !allowed && !(session && (role === null || role === 'guest'));
+  // 접속 관문 하나로 — checking: 처음 접속(기억한 권한 없음)에 로그인 상태를 읽거나 권한(whoami)을 묻는 중 → 작업 화면 위에 확인 중 창 (광고 인사이트와 같게)
+  // login: 로그인·승인 안내 화면. 'guest' 인데 세션이 있으면 토큰 갱신 중이라 작업 화면 유지
+  const gate = !AUTH || allowed ? null : !authReady || (session && role === null) ? 'checking' : session && role === 'guest' ? null : 'login';
+  const showLogin = gate === 'login';
 
   // 에디터 미리보기의 「지금 결과 불러오기」 — 복사 구간 + 채널에 맞는 에디터, 업로드 전 이미지는 미리보기에서만 브라우저 안 그림으로
   // 결과 화면 「손보기」에서 저장한 고침 — 작업(job.edited)에 남기고, 결과가 다시 만들어져 원본이 바뀌면 버린다 (savedEditFor)
@@ -1992,6 +1995,7 @@ export default function App() {
       />
       {/* 「에디터 미리보기」 — 결과 화면 위에 큰 모달로 */}
       <TesterDialog src={allowed ? testerModal : null} onClose={() => setTesterModal(null)} current={resultTester} findJobs={findJobsWithHtml} onPick={pickForTester} />
+      {gate === 'checking' && <AccessChecking />}
       <main className="app__main">
         {showLogin ? (
           <LoginPanel session={session} role={role} />

@@ -1,5 +1,6 @@
 // 로그인 — 회사 계정(광고 인사이트와 같은 계정). 가입·승인 요청·비밀번호 찾기는 광고 인사이트 화면에서 한다
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Dialog } from 'radix-ui';
 import { Button } from './Button';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, toLoginEmail, type Role } from '../lib/supabase';
@@ -33,14 +34,7 @@ export default function LoginPanel({ session, role }: { session: Session | null;
   }
 
   if (session) {
-    if (role === null) {
-      return (
-        <GateShell icon={<Lock />} title="권한 확인 중" desc="잠시만 기다려 주세요.">
-          <p className="gate__wait"><span className="spinner" /> 권한 확인 중…</p>
-        </GateShell>
-      );
-    }
-    const m = ROLE_MSG[role] ?? { msg: '승인된 회사 계정만 쓸 수 있습니다.', next: '계정 상태는 계정 관리 화면에서 확인할 수 있습니다.', go: '계정 관리로 가기' };
+    const m = (role && ROLE_MSG[role]) ?? { msg: '승인된 회사 계정만 쓸 수 있습니다.', next: '계정 상태는 계정 관리 화면에서 확인할 수 있습니다.', go: '계정 관리로 가기' };
     return (
       <GateShell icon={<Lock />} title={m.msg} desc={m.next}>
         <div className="gate__actions">
@@ -77,7 +71,54 @@ export default function LoginPanel({ session, role }: { session: Session | null;
   );
 }
 
-/** 자물쇠 아이콘 (광고 인사이트 접속 화면의 lucide Lock 과 같은 모양) */
+/** 권한 확인이 이보다 오래 걸리면 새로고침 안내를 띄운다 (광고 인사이트 AccessGate 와 같은 값) */
+const ACCESS_SLOW_MS = 10 * 1000;
+
+/**
+ * 접속 권한 확인 중 — 작업 화면 위 가운데에 닫을 수 없는 확인 중 창을 띄운다 (광고 인사이트 AccessChecking 과 같은 모양).
+ * 금방 끝나면 깜빡이지 않게 창은 잠깐 늦게 나타나고(CSS), 오래 걸리면 새로고침을 안내한다
+ */
+export function AccessChecking() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setSlow(true), ACCESS_SLOW_MS);
+    return () => window.clearTimeout(t);
+  }, []);
+  return (
+    // open 만 주고 onOpenChange 가 없어 Esc·바깥 클릭으로 닫히지 않는다
+    <Dialog.Root open>
+      <Dialog.Portal>
+        <Dialog.Overlay className="dlg__overlay access-checking__overlay" />
+        <Dialog.Content className="dlg access-checking">
+          <div className="gate__icon access-checking__icon">
+            <Lock aria-hidden="true" />
+          </div>
+          <Dialog.Title className="dlg__title">접속 권한을 확인하고 있습니다</Dialog.Title>
+          <Dialog.Description className="gate__desc" role="status">
+            {slow ? (
+              <>
+                평소보다 오래 걸리고 있습니다.
+                <br />
+                잠시 뒤에도 그대로면 새로고침해 주세요.
+              </>
+            ) : (
+              <>
+                승인된 계정인지 확인하는 중입니다.
+                <br />
+                잠시만 기다려 주세요.
+              </>
+            )}
+          </Dialog.Description>
+          {slow && (
+            <Button variant="primary" className="access-checking__reload" onClick={() => window.location.reload()}>
+              새로고침
+            </Button>
+          )}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
 
 /** 접속 화면 한 장 — 광고 인사이트 AccessGate 와 같은 틀: 왼쪽 서비스 소개(강조색) + 오른쪽 카드 */
 function GateShell({ icon, title, desc, children }: { icon: React.ReactNode; title: string; desc: string; children?: React.ReactNode }) {
