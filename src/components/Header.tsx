@@ -102,6 +102,14 @@ export default function Header({ health, error, user, onLogout, onNewPsd, newPsd
         {/* 쓰는 Claude 모델·생각 깊이(effort)와 이번 달 남은 한도를 한 칩에 (2026-11-27 사용자: 따로 두지 말고 합치고 글자 강약으로만 구분).
             남은 한도 = Pagefy 월 상한 대비 이번 달 사용액 (Anthropic 계정 잔액이 아님). 규칙 출처·수정 시각·사용액은 마우스를 올리면 */}
         {health && <StatusChip health={health} rulesLabel={rulesLabel} />}
+        {/* 처음 접속해 아직 확인 결과가 없을 때 — 같은 모양의 칩 자리를 스켈레톤으로 (2026-12-01). 로그인·권한 확인 화면(view 없음)에는 띄우지 않는다 */}
+        {!health && !error && view && (
+          <span className="badge header__info skel" role="status" aria-label="생성 서버 확인 중">
+            <span>Claude Opus 0.0 · medium</span>
+            <span className="header__info-sep" aria-hidden="true" />
+            <span>남은 한도 $00.0 / $000</span>
+          </span>
+        )}
         {/* 스크롤해도 늘 보이는 머리에 둔다 — 긴 결과를 보다가도 바로 다음 PSD 로 */}
         {onNewPsd && (
           <>

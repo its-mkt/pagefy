@@ -25,7 +25,7 @@ import { CHANNEL_LABEL } from '../shared/types';
 import { MARKETS } from '../shared/markets';
 import ReplacePsdDialog from './components/ReplacePsdDialog';
 import JobsPanel from './components/JobsPanel';
-import LoginPanel from './components/LoginPanel';
+import LoginPanel, { AccessChecking } from './components/LoginPanel';
 import UploadPanel from './components/UploadPanel';
 import DropGuard from './components/DropGuard';
 import SummaryPanel from './components/SummaryPanel';
@@ -166,6 +166,8 @@ const routeIs = (r: Route, j: Job | null | undefined) =>
 
 /** 마지막으로 확인한 권한 (계정 id 와 함께) — 다음 접속 때 화면을 바로 열기 위함 */
 const ROLE_KEY = 'pagefy.role';
+/** 마지막 생성 서버 확인 결과 — 다음에 열 때 먼저 보여 준다 */
+const HEALTH_KEY = CLOUD ? 'pagefy.health' : 'pagefy.health.local';
 /** 계획 요청에 보낼 타일 이미지 합계 상한 (base64 글자 수) — core/validate.ts 의 MAX_TILE_B64 와 같게 (Claude API 요청 한도 32MB) */
 const MAX_TILE_B64 = 24 * 1024 * 1024;
 /** 너무 크면 보내기 전에 막는다 (수십 MB 를 올린 뒤에야 거절되지 않게) */
@@ -580,7 +582,21 @@ export default function App() {
   const allowed = canUse(role);
   useEffect(() => {
     if (!allowed) return;
-    fetchHealth().then(setHealth, (e) => setHealthError(CLOUD ? `생성 서버 확인 실패: ${e.message}` : `API 서버에 연결하지 못했습니다 (${e.message}). yarn dev 로 켰는지 확인하세요.`));
+    // 생성 서버 확인은 함수 시작·권한 확인 때문에 몇 초 걸린다 (2026-12-01 실측 5.6초) → 지난번 결과로 먼저 열고 확인 결과로 바로잡는다.
+    // 화면만 먼저 여는 것 — 생성 요청은 서버가 매번 권한·키·상한을 다시 확인한다. 확인에 실패하면 지난 결과를 버리고 오류로 막는다
+    const cached = readLocal<HealthInfo | null>(HEALTH_KEY, null);
+    if (cached) setHealth((h) => h ?? cached);
+    fetchHealth().then(
+      (h) => {
+        setHealth(h);
+        setHealthError(null);
+        writeLocal(HEALTH_KEY, h);
+      },
+      (e) => {
+        setHealth(null);
+        setHealthError(CLOUD ? `생성 서버 확인 실패: ${e.message}` : `API 서버에 연결하지 못했습니다 (${e.message}). yarn dev 로 켰는지 확인하세요.`);
+      },
+    );
   }, [allowed]);
 
   useEffect(() => () => workerRef.current?.dispose(), []);
@@ -595,9 +611,11 @@ export default function App() {
     if (!allowed) return;
     requestPersist();
     // 브라우저 사본의 끊긴 작업 표시(금방 끝남) → 목록. 계정 쪽 끊긴 작업 표시는 따로 (바뀐 게 있을 때만 목록을 한 번 더 맞춘다)
+    // 휴지통 개수는 목록과 따로라 같이 읽는다 (목록이 끝나길 기다리면 왕복 한 번이 더 쌓임, 2026-12-01)
+    refreshTrashN();
     markInterruptedLocal()
       .catch(() => {})
-      .finally(() => refreshJobs().then(refreshTrashN));
+      .finally(() => refreshJobs());
     markInterrupted().then(
       (changed) => {
         if (changed) refreshJobs(true);
@@ -1849,7 +1867,10 @@ export default function App() {
   }, [running]);
 
   // 토큰 갱신 중(role 확인 중)이라도 이미 로그인돼 있으면 작업 화면을 유지한다
-  const showLogin = AUTH && authReady && !allowed && !(session && (role === null || role === 'guest'));
+  // 접속 관문 하나로 — checking: 처음 접속(기억한 권한 없음)에 로그인 상태를 읽거나 권한(whoami)을 묻는 중 → 작업 화면 위에 확인 중 창 (광고 인사이트와 같게)
+  // login: 로그인·승인 안내 화면. 'guest' 인데 세션이 있으면 토큰 갱신 중이라 작업 화면 유지
+  const gate = !AUTH || allowed ? null : !authReady || (session && role === null) ? 'checking' : session && role === 'guest' ? null : 'login';
+  const showLogin = gate === 'login';
 
   // 에디터 미리보기의 「지금 결과 불러오기」 — 복사 구간 + 채널에 맞는 에디터, 업로드 전 이미지는 미리보기에서만 브라우저 안 그림으로
   // 결과 화면 「손보기」에서 저장한 고침 — 작업(job.edited)에 남기고, 결과가 다시 만들어져 원본이 바뀌면 버린다 (savedEditFor)
@@ -1992,6 +2013,7 @@ export default function App() {
       />
       {/* 「에디터 미리보기」 — 결과 화면 위에 큰 모달로 */}
       <TesterDialog src={allowed ? testerModal : null} onClose={() => setTesterModal(null)} current={resultTester} findJobs={findJobsWithHtml} onPick={pickForTester} />
+      {gate === 'checking' && <AccessChecking />}
       <main className="app__main">
         {showLogin ? (
           <LoginPanel session={session} role={role} />

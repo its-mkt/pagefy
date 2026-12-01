@@ -16,4 +16,19 @@ export default defineConfig(({ command }) => ({
     proxy: { '/api': { target: `http://127.0.0.1:${API_PORT}`, changeOrigin: true } },
   },
   worker: { format: 'es' },
+  build: {
+    rolldownOptions: {
+      output: {
+        // 라이브러리는 화면 코드와 따로 묶는다 — 화면만 고쳐 배포해도 라이브러리 파일은 브라우저 캐시를 그대로 쓴다 (2026-12-01 속도 개선)
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
+            { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/, priority: 20 },
+            { name: 'ui', test: /node_modules[\\/](radix-ui|@radix-ui|lucide-react|@floating-ui)[\\/]/, priority: 10 },
+            { name: 'vendor', test: /node_modules[\\/]/, priority: 0 },
+          ],
+        },
+      },
+    },
+  },
 }));

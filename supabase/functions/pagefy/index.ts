@@ -82,8 +82,19 @@ const rulesFor = async (channel: string) => {
   const r = await loadRules();
   return assembleRules(r.text, r.parts, channel);
 };
-async function loadRules() {
-  if (rulesCache && Date.now() - rulesCache.at < 10 * 60_000) return rulesCache;
+/** 읽는 중인 규칙 — 같은 때 들어온 요청(권한 확인 중 미리 읽기 + 본 처리)이 GitHub 를 두 번 읽지 않게 하나로 묶는다 */
+let rulesLoading: Promise<NonNullable<typeof rulesCache>> | null = null;
+function loadRules() {
+  if (rulesCache && Date.now() - rulesCache.at < 10 * 60_000) return Promise.resolve(rulesCache);
+  return (rulesLoading ||= fetchRules().finally(() => (rulesLoading = null)));
+}
+async function fetchRules() {
+  // 마지막 커밋 시각 (규칙을 언제 반영했는지 화면에 표시) — rules 폴더 전체 기준 (세 파일 중 가장 최근).
+  // 공통·판매처 파일과 같이 출발시킨다 (차례로 읽으면 GitHub 왕복 3번이 쌓여 첫 요청이 느려짐, 2026-12-01)
+  const commitAt = fetch(`https://api.github.com/repos/its-mkt/pagefy/commits?path=rules&per_page=1`, { headers: { 'User-Agent': 'pagefy' }, signal: AbortSignal.timeout(5_000) })
+    .then(async (c) => ((await c.json()) as { commit?: { committer?: { date?: string } } }[])[0]?.commit?.committer?.date ?? null)
+    .catch(() => null); // 시각을 못 읽어도 규칙은 쓴다
+  const partsP = loadParts();
   try {
     let found: { text: string; path: string } | null = null;
     let status = '';
@@ -97,15 +108,7 @@ async function loadRules() {
     }
     if (!found) throw new Error(status || '없음');
     const { text } = found;
-    const parts = await loadParts();
-    // 마지막 커밋 시각 (규칙을 언제 반영했는지 화면에 표시) — rules 폴더 전체 기준 (세 파일 중 가장 최근)
-    let updatedAt: string | null = null;
-    try {
-      const c = await fetch(`https://api.github.com/repos/its-mkt/pagefy/commits?path=rules&per_page=1`, { headers: { 'User-Agent': 'pagefy' }, signal: AbortSignal.timeout(5_000) });
-      updatedAt = ((await c.json()) as { commit?: { committer?: { date?: string } } }[])[0]?.commit?.committer?.date ?? null;
-    } catch {
-      // 시각을 못 읽어도 규칙은 쓴다
-    }
+    const [parts, updatedAt] = await Promise.all([partsP, commitAt]);
     rulesCache = { text, parts, at: Date.now(), updatedAt };
   } catch (err) {
     if (!rulesCache) throw new Error(`규칙 파일을 읽지 못했습니다 (${RULES_URL(RULES_PATHS[0])}): ${(err as Error).message}`);
@@ -240,6 +243,10 @@ Deno.serve(async (req) => {
   if (!action) return json(req, 404, { error: '없는 주소입니다.' });
 
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  // 권한 확인(구글 Apps Script, 1~5초)을 기다리는 동안 규칙·월 사용액을 미리 읽어 둔다 (2026-12-01 속도 개선).
+  // 결과는 권한 확인을 통과한 뒤에만 쓴다 — 규칙은 공개 저장소 사본이고, 사용액은 응답에 실리지 않으면 드러나지 않는다
+  if (['health', 'plan', 'section', 'review'].includes(action)) loadRules().catch(() => {});
+  const budgetEarly = action === 'health' && OPS ? getBudget(OPS).catch(() => undefined) : undefined;
   const role = await roleOf(token);
   if (!ALLOWED_ROLES.has(role)) {
     const why: Record<string, string> = {
@@ -267,7 +274,7 @@ Deno.serve(async (req) => {
       upload: !!ftpCfg(),
       godo: !!godoCfg(),
       // 이번 달 사용액·상한 (80% 넘으면 화면에 경고, 다 쓰면 막힘). 운영 기록 DB 를 못 읽으면 빼고 보낸다
-      budget: OPS ? await getBudget(OPS).catch(() => undefined) : undefined,
+      budget: await budgetEarly,
     };
     return json(req, 200, body);
   }
