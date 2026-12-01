@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { Dialog } from 'radix-ui';
 import { RefreshCw } from 'lucide-react';
-import { Button } from './Button';
+import { Button, Textarea } from '@its-mkt/its-ui';
 
 interface Props {
   open: boolean;
@@ -25,13 +25,13 @@ export default function ReconvertDialog({ open, onClose, onConfirm, blocked, rev
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="dlg__overlay" />
-        <Dialog.Content className="dlg reconv">
-          <Dialog.Title className="dlg__title">처음부터 다시 변환</Dialog.Title>
+        <Dialog.Overlay className="its-modal-backdrop its-dialog-backdrop" />
+        <Dialog.Content className="its-modal its-dialog reconv">
+          <Dialog.Title className="its-modal-title">처음부터 다시 변환</Dialog.Title>
           <Dialog.Description className="dlg__sub">구조 계획(섹션 나누기·사진 영역·이미지에 남길 글자·제목 단계)을 새로 받습니다 · Claude 1회, 약 $0.5~2</Dialog.Description>
           <label className="reconv__field">
             <span>마음에 안 드는 점 (선택)</span>
-            <textarea
+            <Textarea
               rows={4}
               value={wish}
               onChange={(e) => setWish(e.target.value)}

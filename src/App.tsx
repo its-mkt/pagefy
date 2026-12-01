@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button } from './components/Button';
+import { Button } from '@its-mkt/its-ui';
 import type { Session } from '@supabase/supabase-js';
 import { GODO_TARGET_LABEL, TEST_FOLDER, boardIdOk, boardLabel, pickBoard, type GenerateMeta, type HealthInfo, type PlanBundle, type PsdSummary, type RevisionImage, type SectionRequest, type UsageInfo, imageBaseUrl } from '../shared/types';
 import { AUTH, CLOUD, collect, fetchHealth, isNoResponse, uploadCheck, uploadFiles, uploadTargetFor, uploadRemove, uploadVerify, type UploadedItem, type UploadTarget } from './lib/api';
@@ -568,6 +568,9 @@ export default function App() {
     // 확인 요청이 잠깐 실패(null)하면, 이미 승인된 역할이 있었을 때는 그대로 둔다 (처음 확인일 때만 invalid)
     // 권한 확인(구글 Apps Script)은 1~3초 걸린다 → 이 계정이 지난번에 승인돼 있었으면 그 역할로 먼저 화면을 열고, 확인 결과로 바로잡는다
     // (화면만 먼저 여는 것 — 생성·저장 요청은 서버·DB 가 매번 권한을 다시 확인한다)
+    // 로컬 개발(VITE_PAGEFY_LOGIN=1)은 변환 내역을 계정에 저장하려고 로그인만 쓴다 — 로컬 서버는 권한을 보지 않으므로
+    // 권한 확인(Apps Script)을 건너뛰고 로그인돼 있으면 바로 연다 (2026-12-01 사용자). 계정 표는 RLS 가 본인 것만 허용
+    if (!CLOUD) return setRole(session ? 'admin' : 'guest');
     if (session) {
       const uid = session.user.id;
       const cached = readLocal<{ uid: string; role: Role } | null>(ROLE_KEY, null);
@@ -2031,9 +2034,9 @@ export default function App() {
                   {budget.blocked ? ' — 이미 만든 결과는 열고 복사할 수 있습니다. Pagefy 관리자에게 한도 해제를 요청하세요.' : ' — 한도에 닿으면 새로 만들 수 없습니다.'}
                 </span>
                 {role === 'admin' && view !== 'admin' && (
-                  <button type="button" className="link-btn" onClick={() => setView('admin')}>
+                  <Button variant="link" onClick={() => setView('admin')}>
                     관리자 화면에서 보기
-                  </button>
+                  </Button>
                 )}
               </p>
             )}

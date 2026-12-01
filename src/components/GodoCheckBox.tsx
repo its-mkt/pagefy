@@ -1,7 +1,7 @@
 // 등록한 페이지 링크 (고도몰) — 상품 페이지 주소(또는 상품번호)를 넣으면 고도몰 상세설명을 읽어 지금 결과와 같은지 보여 준다 (읽기 전용, core/godo.ts)
 // 이 제품 결과가 붙은 상품이면 그 주소를 작업 기록(link)에 남겨 변환 내역에 「등록됨」으로 보인다. 상품번호는 이 브라우저에도 기억한다
 import { useEffect, useRef, useState } from 'react';
-import { Button } from './Button';
+import { Button, TextInput, StatusBadge, type StatusLevel } from '@its-mkt/its-ui';
 import { fetchGodoGoods } from '../lib/api';
 import { Tip } from './ui';
 import { compareGodo, goodsNoOf, rememberGoodsNo, rememberedGoodsNo, type GodoCheck } from '../lib/godoCheck';
@@ -17,11 +17,11 @@ interface Props {
   onLink?: (url: string) => void;
 }
 
-const STATUS: Record<GodoCheck['status'], { label: string; tone: string }> = {
-  latest: { label: '등록됨 · 지금 결과와 같음', tone: 'badge--ok' },
-  old: { label: '등록됨 · 옛 버전', tone: 'badge--warn' },
-  other: { label: '다른 마크업이 등록됨', tone: 'badge--warn' },
-  empty: { label: '상세설명 비어 있음', tone: 'badge--error' },
+const STATUS: Record<GodoCheck['status'], { label: string; tone: StatusLevel }> = {
+  latest: { label: '등록됨 · 지금 결과와 같음', tone: 'ok' },
+  old: { label: '등록됨 · 옛 버전', tone: 'warn' },
+  other: { label: '다른 마크업이 등록됨', tone: 'warn' },
+  empty: { label: '상세설명 비어 있음', tone: 'error' },
 };
 
 /** 2026-11-20 15:31:03 → 2026-11-20 15:31 */
@@ -81,7 +81,7 @@ export default function GodoCheckBox({ html, folder, link, onLink }: Props) {
     <div className="godo" role="group" aria-label="등록한 페이지 링크">
       <div className="godo__row">
         <b className="godo__title">등록한 페이지 링크</b>
-        <input
+        <TextInput
           className="godo__input"
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -93,7 +93,7 @@ export default function GodoCheckBox({ html, folder, link, onLink }: Props) {
         <Button type="button" size="sm" disabled={busy || !input.trim()} onClick={() => void run()}>
           {busy ? '확인 중…' : check ? '다시 확인' : '확인'}
         </Button>
-        {st && <span className={`badge ${st.tone}`}>{st.label}</span>}
+        {st && <StatusBadge level={st.tone} size="sm">{st.label}</StatusBadge>}
       </div>
       {error && <p className="msg msg--error godo__msg" role="alert">{error}</p>}
       {check && g && (

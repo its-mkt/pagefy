@@ -32,7 +32,7 @@ yarn dev                  # 화면 http://localhost:4000  (로컬 API 서버 110
 - **개발 중에는 꼭 `localhost:4000`** 으로 연다 (2026-11-30 1100 → 4000). `localhost:1101/pagefy/` 는 `yarn build → yarn start` 용(배포 빌드라 요청이 배포된 Supabase 함수로 감)이라, `yarn dev` 중에는 4000 으로 넘긴다 (2026-11-27: 1101 에서 열어 게시판 업로드가 옛 함수로 가 `/data/detail` 로 잡혔던 일)
 - API 키 없이 화면 흐름만 볼 때: `MOCK=1 yarn dev` → Claude를 부르지 않고 예시 결과 (비용 없음)
 - 로컬 화면에서 배포된 Supabase 함수를 쓰려면 `VITE_PAGEFY_CLOUD=1 yarn dev:web` (로그인 필요)
-- 로컬에서도 실제 계정으로 로그인하려면 `.env` 에 `VITE_PAGEFY_LOGIN=1` (생성은 로컬 서버 그대로, 변환 내역은 계정에 저장 — 배포 화면과 같은 표라 MOCK 으로 만든 작업은 자동으로 「테스트」 표시). 바꾼 뒤 `yarn dev` 다시 시작
+- 로컬에서도 실제 계정으로 로그인하려면 `.env` 에 `VITE_PAGEFY_LOGIN=1` (생성은 로컬 서버 그대로, 변환 내역은 계정에 저장 — 배포 화면과 같은 표라 MOCK 으로 만든 작업은 자동으로 「테스트」 표시). 바꾼 뒤 `yarn dev` 다시 시작. 로컬은 로그인만 보고 권한 확인(광고 인사이트 whoami)은 건너뛴다 (로컬 서버가 권한을 안 봄, 2026-12-01)
 
 ## 배포
 

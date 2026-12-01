@@ -1,4 +1,5 @@
 @use 'tokens' as *;
+@use '@its-mkt/its-ui/scss/mixins' as its; // its-ui 믹스인 (skeleton 반짝임 등)
 @use 'result';
 @use 'setup';
 @use 'stepper';
@@ -33,6 +34,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 // 누를 수 있는 것은 손가락 커서, 못 누르면 not-allowed (각 요소 규칙이 따로 정하면 그쪽이 이긴다)
 button, [role='button'], [role='tab'], label:has(> input[type='file']) { cursor: pointer; }
 button:disabled, [aria-disabled='true'] { cursor: not-allowed; }
+
+// its-ui 전역 기본 :where(li + li) { margin-top: .25rem } 은 글머리 목록용 — 클래스를 붙인 배치용 목록(격자·가로 줄)에서는
+// 두 번째 칸부터 4px 내려가 줄이 어긋나므로 0 으로 되돌린다. 우선순위 0 이라 각 목록이 정한 간격 규칙은 그대로 이긴다 (여백 점검 2026-12-01)
+:where(ul[class], ol[class]) > :where(li + li) { margin-top: 0; }
 
 // 화면에는 안 보이고 화면 읽기 프로그램만 읽는 글 (공용)
 .sr-only {
@@ -137,20 +142,8 @@ button:disabled, [aria-disabled='true'] { cursor: not-allowed; }
     align-self: stretch;
     @media (max-width: 640px) { margin-left: 0; order: 3; width: 100%; }
   }
-  &__tab {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    padding: 0 0.75rem;
-    min-height: 2.25rem;
-    color: var(--sub);
-    font-weight: 600;
-    text-decoration: none;
-    border-bottom: 2px solid transparent;
-    &:hover { color: var(--ink); }
-    &.is-on { color: var(--ink); border-bottom-color: var(--acc); }
-  }
+  // 메뉴 항목 모양(지금 화면 = 강조색 글자 + 아래 선)은 its-ui HeaderNav(.its-header-nav-item)
+  .its-header-nav-item { min-height: 2.25rem; }
   &__dot { width: 0.4375rem; height: 0.4375rem; border-radius: 50%; background: var(--warn); }
 
   &__status { display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
@@ -167,6 +160,7 @@ button:disabled, [aria-disabled='true'] { cursor: not-allowed; }
     margin-left: 0.5rem;
     gap: 0.375rem;
     svg { width: 0.875rem; height: 0.875rem; }
+    @media (max-width: 640px) { margin-left: 0; } // 좁은 화면에서는 줄이 바뀌어 맨 앞에 오므로 들여쓰기 없이 (여백 점검 2026-12-01)
   }
 }
 
@@ -179,7 +173,6 @@ button:disabled, [aria-disabled='true'] { cursor: not-allowed; }
   &__dot { position: absolute; top: 0; right: 0; box-shadow: 0 0 0 2px var(--card); pointer-events: none; }
   // 드롭다운 「관리자」 항목 옆 경고 점 · 지금 관리자 화면이면 굵게
   &__item-dot { margin-left: auto; }
-  &__item.is-on { font-weight: 600; }
 
   &__btn {
     width: 2.25rem;
@@ -201,17 +194,16 @@ button:disabled, [aria-disabled='true'] { cursor: not-allowed; }
 
   // 메뉴 상자 — Radix DropdownMenu 가 body 아래 떠 있는 상자로 그리고 위치를 잡는다 (position 은 Radix)
   // 그림자·항목 모양은 _radix.scss (Radix Themes DropdownMenu)
-  &__pop {
+  &__menu {
     width: 15rem;
-    padding: 0.5rem;
   }
 
-  // 이름 칸도 메뉴 항목과 같은 왼쪽 여백(0.75rem) — 아래 구분선은 Radix 구분선(.profile__sep)으로 항목 사이 선과 똑같이
+  // 이름 칸도 메뉴 항목(its-ui .its-action-menu-item)과 같은 왼쪽 여백 0.5rem (여백 점검 2026-12-01) — 아래 구분선은 Radix 구분선(.its-menu-sep)으로 항목 사이 선과 똑같이
   &__user {
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    padding: 0.375rem 0.75rem;
+    padding: 0.375rem 0.5rem;
   }
 
   &__info {
@@ -223,62 +215,56 @@ button:disabled, [aria-disabled='true'] { cursor: not-allowed; }
     span { font-size: 0.75rem; color: var(--sub); }
   }
 
-  // 메뉴 항목(.profile__item) 모양은 _radix.scss
+  // 메뉴 상자·항목 모양은 its-ui 메뉴 클래스 (_radix.scss)
 }
+.its-action-menu-item.is-on { font-weight: 600; } // 지금 관리자 화면
 
-.pf-avatar {
-  width: 1.75rem;
-  height: 1.75rem;
-  border-radius: 50%;
-  background: var(--acc);
-  color: #fff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  overflow: hidden;
-  font-size: 0.875rem;
-  font-weight: 700;
-  img { width: 100%; height: 100%; object-fit: cover; display: block; }
+// 프로필 사진은 its-ui Avatar (.its-avatar). 헤더 단추(2.25rem) 안 sm 은 its-ui 기본(1.25rem)보다 크게 — 예전 1.75rem
+.profile__btn .its-avatar:not(.lg) { width: 1.75rem; height: 1.75rem; font-size: 0.875rem; }
+.profile__avatar { display: inline-flex; }
 
-  &--lg { width: 2.25rem; height: 2.25rem; background: var(--accbg); color: var(--accink); font-size: 1rem; }
-}
-
-// 배지 — Radix Themes Badge (soft · 크기 1, 모서리 0). 기본 회색, --ok 초록 · --warn 호박 · --error 빨강 · --acc 강조
+// 배지 — 상태 표시(성공·주의·오류·중립)는 its-ui StatusBadge size="sm" 을 쓴다 (2026-12-01).
+// 이 .badge 는 its-ui 에 없는 pagefy 전용 색(판매처 보라·주황 · 테스트 점선 · 등록 금색 · 대기 테두리 · 만드는 중 강조)과
+// 말풍선(Tip) 안에 둬야 하는 배지(StatusBadge 는 ref 를 넘기지 않아 Radix Tooltip 기준점이 못 됨)에만 쓰고, 크기·굵기·상태색은 StatusBadge(sm)와 같게 둔다
 .badge {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.25rem;
-  min-height: 1.25rem;
-  padding: 0 0.375rem;
-  background: var(--slate-a3);
-  color: var(--slate-a11);
+  height: 1.25rem; // its-ui .its-badge-sm 높이
+  padding: 0 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--its-sub) 25%, transparent); // 기본 = its-ui neutral
+  background: var(--its-line);
+  color: var(--its-sub);
   font-size: 0.75rem;
-  line-height: 1rem;
-  font-weight: 500;
+  line-height: 1;
+  font-weight: 600;
   white-space: nowrap;
 
-  &--ok { color: var(--green-a11); background: var(--green-a3); }
-  &--warn { color: var(--amber-a11); background: var(--amber-a3); }
-  &--error { color: var(--red-a11); background: var(--red-a3); }
-  &--acc { color: var(--indigo-a11); background: var(--indigo-a3); }
+  // its-ui .its-status 의 ok · warn · error 와 같은 색
+  &--ok { color: var(--its-ok); background: color-mix(in srgb, var(--its-ok) 16%, transparent); border-color: color-mix(in srgb, var(--its-ok) 25%, transparent); }
+  &--warn { color: var(--its-warn); background: var(--its-warnbg); border-color: color-mix(in srgb, var(--its-warn) 25%, transparent); }
+  &--error { color: var(--its-err); background: var(--its-errbg); border-color: color-mix(in srgb, var(--its-err) 25%, transparent); }
+  &--acc { border-color: transparent; color: var(--accink); background: var(--accbg); }
   // 등록 (완료 + 쇼핑몰에 등록) — 상태(초록·파랑·노랑·빨강)·판매처(보라·주황)와 다른 차분한 금색을 진하게 채워 눈에 띄면서도 튀지 않게 (2026-11-26 사용자: 세련된 다른 색)
   // 흰 글자가 잘 읽히게 9단계보다 한 단계 진한 10단계
-  &--reg { color: #fff; background: var(--gold-10); }
+  &--reg { border-color: transparent; color: #fff; background: var(--gold-10); }
   // 변환 내역 상태 배지 — 마우스를 올리면 뜻풀이가 바로 뜬다 (도움말 커서로 알림)
   &.jobs__stbadge, &.jobs__tipbadge { cursor: help; }
   // 올리기 전 (만들었지만 이미지 서버에 안 올림) — 할 일이 남았다는 뜻: 면 없이 주황 테두리 (중단의 노랑 면·완료의 초록과 구분)
-  &--pending { color: var(--orange-a11); background: none; outline: 1px solid var(--orange-a8); outline-offset: -1px; }
+  &--pending { border-color: transparent; color: var(--orange-a11); background: none; outline: 1px solid var(--orange-a8); outline-offset: -1px; }
   // 판매처 묶음 (변환 내역 제품명 옆) — 고도몰 보라 · 오픈마켓 주황 (상태 색 초록·노랑·빨강, 단추 색 회색·파랑과 겹치지 않게)
-  &--godo { color: var(--violet-a11); background: var(--violet-a3); }
-  &--om { color: var(--orange-a11); background: var(--orange-a3); }
+  &--godo { border-color: transparent; color: var(--violet-a11); background: var(--violet-a3); }
+  &--om { border-color: transparent; color: var(--orange-a11); background: var(--orange-a3); }
   // 테스트용 작업 (작업 기록) — 면 없이 점선 테두리: 판매처 배지(보라·주황)·상태 배지와 모양으로 구분
-  &--test { color: var(--slate-a11); background: none; outline: 1px dashed var(--slate-a8); outline-offset: -1px; }
+  &--test { border-color: transparent; color: var(--slate-a11); background: none; outline: 1px dashed var(--slate-a8); outline-offset: -1px; }
 }
 
-// 패널 — 테두리 없이 흰 면
+// 패널 — its-ui 카드와 같은 바탕(--its-card)·각진 모서리의 <section> (2026-12-01).
+// .its-card 클래스는 붙이지 않는다: its-ui 의 .its-card h3 · .its-card p 자손 규칙이 패널 안 모든 제목·문단 여백을 바꿔서 (여백 점검 2026-12-01).
+// its-ui Card 컴포넌트도 <div> 만 그리고 ref 를 넘기지 않아 쓰지 않는다
 .panel {
-  background: var(--card);
+  background: var(--its-card);
   padding: $sp-5;
 
   &__title {
@@ -305,25 +291,9 @@ h3 {
   &--error { color: var(--red-11); }
 }
 
-.spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--indigo-a5);
-  border-top-color: var(--acc);
-  border-radius: 50%;
-  display: inline-block;
-  flex: none;
-  animation: spin 0.8s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-// 못 누르는 작은 단추 안의 도는 표시 — 단추 글자색(회색)에 맞춰 작게
-.btn--sm .spinner { width: 0.75rem; height: 0.75rem; border-width: 1.5px; }
-.btn:disabled .spinner { border-color: var(--slate-a5); border-top-color: var(--slate-a11); }
-@media (prefers-reduced-motion: reduce) { .btn .spinner { animation-duration: 2.4s; } }
-@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+// 도는 표시는 its-ui Spinner(.its-spinner) — 모양·움직임 줄이기 설정은 its-ui 가 맡는다
 
-// 세그먼트 — 광고 인사이트 .seg
-// .seg (하나 고르기 단추 묶음) 모양은 _radix.scss — Radix Themes SegmentedControl
+// 하나 고르기 단추 묶음은 its-ui SegmentedControl(.its-segmented)
 
 // 설정
 .form {
@@ -331,12 +301,11 @@ h3 {
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: $sp-4;
 
-  // 칸 이름 + 입력 칸을 세로로 — 체크박스(CheckField, label.ck)는 상자와 글자가 한 줄이라 뺀다 (.ck 모양은 _radix.scss)
-  label:not(.ck) { display: grid; gap: $sp-2; align-content: start; }
+  // 칸 이름 + 입력 칸을 세로로 — 체크박스(CheckField → its-ui Checkbox, label.its-check-label)는 상자와 글자가 한 줄이라 뺀다
+  label:not(.its-check-label) { display: grid; gap: $sp-2; align-content: start; }
   // 체크박스 줄은 내용 너비만 — 줄 빈 곳을 눌러도 체크되지 않게 (박스·글자만 라벨)
-  label.ck { justify-self: start; }
-  // 체크박스 설명(작은 글)은 이름 글자와 떨어지도록 왼쪽 여백
-  .ck small { margin-left: $sp-2; }
+  .its-check { justify-self: start; }
+  // 체크박스 설명(작은 글)은 its-ui Checkbox 가 이름 아래 줄에 맞춰 둔다 (왼쪽 여백을 더하면 이름보다 8px 들어감 — 여백 점검 2026-12-01)
 
   // 담당자·메모를 가로로 나란히 (좁은 화면은 한 칸씩) — 작업 기록 칸 (JobInfoFields)
   .jobinfo__pair {
@@ -347,8 +316,8 @@ h3 {
     align-items: start;
     @media (max-width: 640px) { grid-template-columns: minmax(0, 1fr); }
   }
-  label:not(.ck) > small { margin-top: calc(#{$sp-row} - #{$sp-2}); } // 칸 → 도움말은 이름 → 칸보다 조금 붙인다
-  label:not(.ck) > span { font-size: 0.75rem; color: var(--sub); font-weight: 500; }
+  label:not(.its-check-label) > small { margin-top: calc(#{$sp-row} - #{$sp-2}); } // 칸 → 도움말은 이름 → 칸보다 조금 붙인다
+  label:not(.its-check-label) > span { font-size: 0.75rem; color: var(--sub); font-weight: 500; }
   small { color: var(--sub); font-size: 0.75rem; word-break: break-all; }
   &__wide { grid-column: 1 / -1; }
 
@@ -357,7 +326,7 @@ h3 {
     padding: 0.5rem 0.75rem;
     @include field;
     &.is-bad { border-color: var(--err); }
-    &.is-bad:focus { outline-color: var(--red-8); }
+    &.is-bad:focus { border-color: var(--err); }
   }
   input, select { height: 2.25rem; padding-block: 0; }
   textarea { resize: vertical; }
@@ -375,69 +344,23 @@ h3 {
   align-items: center;
 }
 
-// 버튼 — 광고 인사이트 .btn (테두리 없는 면, 마우스를 올리면 연한 강조 바탕)
-// 단추 — Radix Themes Button (모서리 0). 크기 2(32px) · --sm 크기 1(24px)
-// 기본 = soft 회색(보조 동작) · --primary = solid 강조 · .is-danger = solid 빨강
-// 글자 단추는 늘 면이 있다 — 바탕 없는 모양은 아이콘만 있는 --icon 에만 (2026-11-25: ghost 를 없앰 — 글자와 단추가 헷갈려서)
-.btn {
+// 단추 — its-ui Button(.its-btn · .acc 강조 · .danger · .ic 아이콘만 · .its-btn-sm)을 쓴다 (2026-12-01). 모양은 its-ui 가 정하고 여기는 pagefy 에서 더하는 것만
+// - 글자 단추 안에 아이콘(.btn__ico)·도는 표시(Spinner)를 children 으로 넣는 곳이 많아 늘 가로로 늘어놓는다 (its-ui 는 icon prop 을 줄 때만 flex)
+.its-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  height: 2.25rem; // 입력칸(.form)과 같은 높이 (2026-11-24 사용자: 버튼은 키우고 배지는 줄이기)
-  padding: 0 0.875rem;
-  border: 0;
-  background: var(--slate-a3);
-  color: var(--slate-12);
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25rem;
-  text-decoration: none;
   white-space: nowrap;
-  cursor: pointer;
-  user-select: none;
-  transition: background-color 0.12s, color 0.12s;
-
-  &:hover:not(:disabled) { background: var(--slate-a4); }
-  &:active:not(:disabled) { background: var(--slate-a5); }
-  &:focus-visible { outline: 2px solid var(--indigo-8); outline-offset: 2px; }
-  &--primary {
-    background: var(--indigo-9);
-    color: #fff;
-    &:hover:not(:disabled) { background: var(--indigo-10); }
-    &:active:not(:disabled) { background: var(--indigo-10); filter: brightness(0.92) saturate(1.1); }
-  }
-  // 옅은 파랑 (Radix soft indigo) — 목록 줄마다 있는 주 행동(「열기」 등). 진한 --primary 는 화면에 하나뿐인 행동에만
-  &--soft {
-    background: var(--indigo-a3);
-    color: var(--indigo-a11);
-    &:hover:not(:disabled) { background: var(--indigo-a4); }
-    &:active:not(:disabled) { background: var(--indigo-a5); }
-  }
-  // 평소엔 회색, 올리거나 초점이 오면 빨갛게 — 줄마다 있는 지우는 단추가 늘 튀지 않게 (휴지통 「영구 삭제」, 2026-11-26 사용자)
-  &.btn--warnhover:hover:not(:disabled), &.btn--warnhover:focus-visible { background: var(--red-a3); color: var(--red-11); }
-  &.is-danger {
-    background: var(--red-9);
-    color: #fff;
-    &:hover:not(:disabled) { background: var(--red-10); }
-  }
-  // 못 누를 때는 변형과 상관없이 Radix 처럼 옅은 회색
-  &:disabled { background: var(--slate-a3); color: var(--slate-a8); cursor: not-allowed; filter: none; }
-  &--sm { height: 2rem; gap: 0.375rem; padding: 0 0.75rem; font-size: 0.8125rem; line-height: 1rem; }
-  // 아이콘만 있는 정사각 단추 (뜻은 aria-label·툴팁으로) — 높이에 맞춰 폭도 같게. 아이콘 모양이 누를 수 있다는 신호라 바탕 없이 (줄마다 반복돼도 무겁지 않게)
-  &--icon {
-    padding: 0;
-    aspect-ratio: 1;
-    justify-content: center;
-    background: transparent;
-    color: var(--slate-a11);
-    &:hover:not(:disabled) { background: var(--slate-a3); color: var(--slate-12); }
-    &:active:not(:disabled) { background: var(--slate-a4); }
-    &:disabled { background: transparent; }
-    &[data-state='open'] { background: var(--slate-a4); color: var(--slate-12); }
-  }
-  &__ico { width: 1rem; height: 1rem; flex: none; }
+  text-decoration: none;
+  // 아이콘만 있는 단추 — 높이에 맞춘 정사각
+  &.ic { padding: 0; aspect-ratio: 1; justify-content: center; }
+  // Radix 메뉴를 연 동안 (더 보기 단추)
+  &[data-state='open'] { border-color: var(--acc); background: var(--accbg); color: var(--accink); }
+  // 평소엔 기본 모양, 올리거나 초점이 오면 빨갛게 — 줄마다 있는 지우는 단추가 늘 튀지 않게 (휴지통 「영구 삭제」, 2026-11-26 사용자)
+  &.btn--warnhover:hover:not(:disabled), &.btn--warnhover:focus-visible { border-color: var(--err); background: var(--errbg); color: var(--err); }
 }
+.btn__ico { width: 1rem; height: 1rem; flex: none; }
 
 // 탭 줄 배치만 여기, 아래 선·탭 단추 모양은 _radix.scss (Radix Themes Tabs)
 .tabs {
@@ -447,7 +370,7 @@ h3 {
 }
 
 .preview {
-  &__bar { display: flex; flex-wrap: wrap; gap: $sp-3; align-items: center; margin-bottom: $sp-3; .seg { margin: 0; } }
+  &__bar { display: flex; flex-wrap: wrap; gap: $sp-3; align-items: center; margin-bottom: $sp-3; .its-segmented { margin: 0; } }
   &__hint { margin: 0 0 0.5rem; }
   &__cols {
     display: flex;
@@ -467,7 +390,7 @@ h3 {
     iframe { display: block; border: 0; background: #fff; }
     // PSD = 회색, HTML = 파랑 — 어두운 판 위에서도 바로 구분되게 이름표와 테두리 색을 맞춘다
     &--psd { --tag: var(--slate-9); --tag-ink: #fff; }
-    &--html { --tag: var(--indigo-9); --tag-ink: #fff; }
+    &--html { --tag: var(--acc); --tag-ink: #fff; }
   }
   // 칸 위 이름표: 배율과 상관없이 같은 크기, 길게 내려도 위에 붙어 있음
   &__tag {
@@ -554,7 +477,7 @@ h3 {
     font-size: 0.6875rem;
     font-weight: 600;
     &--bg { color: var(--slate-a10); }
-    &--img { color: var(--indigo-a11); }
+    &--img { color: var(--accink); }
     &--txt { color: var(--orange-a11); }
     &--none { color: var(--red-a11); }
   }
@@ -587,7 +510,7 @@ h3 {
     gap: 0.75rem;
     padding: 2rem 1.75rem;
     color: #fff;
-    background: linear-gradient(160deg, var(--indigo-9), var(--indigo-11));
+    background: linear-gradient(160deg, var(--acc), var(--accink));
     p { margin: 0; }
   }
   &__brand-name { margin-top: 0.25rem !important; font-size: 1.375rem; font-weight: 800; letter-spacing: -0.02em; }
@@ -637,10 +560,10 @@ h3 {
     &.is-err { border-color: var(--err); }
   }
   &__error { margin: 0; font-size: 0.75rem; font-weight: 600; color: var(--err); text-align: left; }
-  &__submit.btn { width: 100%; height: 2.625rem; font-weight: 700; }
+  &__submit.its-btn { width: 100%; height: 2.625rem; font-weight: 700; }
   &__method { margin: 0.75rem 0 0; font-size: 0.8125rem; }
   &__switch { margin: 1rem 0 0; font-size: 0.8125rem; color: var(--sub); }
-  .link-btn { padding: 0; font-size: inherit; }
+  .its-link-btn { padding: 0; font-size: inherit; }
 
   &__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem; }
   &__account { flex-basis: 100%; font-size: 0.75rem; color: var(--sub); word-break: break-all; }
@@ -655,20 +578,7 @@ h3 {
   }
 }
 
-// 글자 단추 — Radix Themes Link (강조 a11 글자, 밑줄은 마우스를 올릴 때)
-.link-btn {
-  border: 0;
-  background: none;
-  padding: 0 0 0 0.5rem;
-  color: var(--indigo-a11);
-  cursor: pointer;
-  font-size: 0.75rem;
-  font-weight: 500;
-  text-decoration: underline;
-  text-decoration-color: var(--indigo-a5);
-  text-underline-offset: 0.2em;
-  &:hover { text-decoration-color: currentColor; }
-}
+// 글자 단추는 its-ui Button variant="link" · ButtonLink variant="link" (.its-link-btn, 2026-12-01)
 
 // 작업 목록 — 한 줄에 한 작업, 지금 열린 작업은 왼쪽 강조선
 .jobs {
@@ -746,7 +656,7 @@ h3 {
       pointer-events: none;
       // 마우스를 올리면 커서만 손가락으로 (제목 밑줄 없음 — 사용자 지시 2026-11-26)
       > * { max-width: 100%; pointer-events: auto; cursor: pointer; }
-      &:focus-visible { outline: 2px solid var(--indigo-8); outline-offset: 2px; }
+      &:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
     }
   }
   // 작업 기록 메모 — 제품명과 파일명 사이 한 줄 (길면 줄임표). 「테스트」는 제목 줄 배지
@@ -767,8 +677,6 @@ h3 {
     color: var(--sub);
     vertical-align: middle;
   }
-  // 불러오는 중 표시는 공용 .spinner 를 글자 크기에 맞춰 줄여 쓴다
-  &__loading .spinner { width: 0.75rem; height: 0.75rem; }
   &__row--skel { pointer-events: none; user-select: none; }
 
   // 제목 줄: 왼쪽 제목, 오른쪽 휴지통 / ← 최근 작업
@@ -787,7 +695,7 @@ h3 {
   // 만들기 화면 「최근 작업」의 「전체 보기 →」 (머리말 메뉴 「변환 내역」으로)
   &__all { font-size: 0.8125rem; font-weight: 600; }
   &__ico { width: 0.9375rem; height: 0.9375rem; flex: none; vertical-align: -0.125rem; }
-  &__empty { margin: 0; padding: 0.75rem; background: var(--tile); }
+  &__empty { background: var(--tile); } // 글자·가운데 배치는 its-ui EmptyState
   &__busy { margin: 0 0 0.5rem; }
   // 변환 내역 거르기 막대
   &__filter {
@@ -803,7 +711,7 @@ h3 {
       font-size: 0.8125rem;
       @include field;
     }
-    .seg { margin: 0; }
+    .its-segmented { margin: 0; }
   }
   &__q { flex: 1 1 14rem; min-width: 10rem; }
   // 지운 직후 되돌리기 알림
@@ -827,27 +735,25 @@ h3 {
     gap: 0.125rem;
     @include callout(indigo);
     font-size: 0.8125rem;
-    b { font-weight: 700; color: var(--indigo-12); }
+    b { font-weight: 700; color: var(--accink); }
     // 경로 — 옅은 남색 안내 칸 위에서도 구분되게 한 단계 진한 남색 면 (테두리 없음), 고정폭 글꼴
-    code { font: 0.75rem/1.5 $mono; padding: 0 0.3125rem; background: var(--indigo-a4); color: var(--indigo-12); word-break: break-all; }
+    code { font: 0.75rem/1.5 $mono; padding: 0 0.3125rem; background: color-mix(in srgb, var(--acc) 18%, transparent); color: var(--accink); word-break: break-all; }
   }
   // 휴지통 목록은 흐리게 — 지금 쓰는 목록과 헷갈리지 않게
   &--trash .jobs__row { b { color: var(--ink2); } }
 }
 
 
-// 글자 자리를 그대로 차지하고 글자만 감춘 반짝이는 막대 (스켈레톤)
+// 글자 자리를 그대로 차지하고 글자만 감춘 반짝이는 막대 (스켈레톤) — 반짝임 모양은 its-ui 와 같다 (its.skel-shimmer, 2026-12-01)
+// its-ui SkelBar 는 정해진 폭의 막대라, 글자 길이대로 자리를 잡아야 하는 목록 줄·배지·단추 자리는 이 클래스를 쓴다
 .skel {
   color: transparent !important;
   border-color: transparent !important;
-  background: linear-gradient(90deg, var(--line) 25%, color-mix(in srgb, var(--line) 35%, transparent) 50%, var(--line) 75%) !important;
-  background-size: 200% 100% !important;
-  animation: skel-shine 1.2s ease-in-out infinite;
+  @include its.skel-shimmer;
 }
-@keyframes skel-shine { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .jobs__spin, .skel { animation: none; }
+  .jobs__spin { animation: none; }
 }
 
 // 완료 보고 아래 접어 둔 응답 원문
@@ -885,7 +791,7 @@ h3 {
 
 // 변환 내역 표 (#jobs 화면) — Radix Themes Table 느낌: 머리는 옅은 바탕·보조 글자, 줄 사이 옅은 선, 열린 작업 줄은 강조 바탕
 // 좁아지면 섹션·용량 칸을 먼저 숨긴다. 최근 작업(만들기 첫 화면)도 같은 표 (머리 정렬 단추만 없음)
-.jtable__wrap { overflow-x: auto; }
+.jtable__wrap { overflow-x: auto; position: relative; } // relative — 칸 안 화면 읽기용 글자(.sr-only, absolute)가 스크롤 상자 밖으로 빠져 휴대폰 폭에서 페이지 가로 스크롤이 생기지 않게
 .jtable {
   width: 100%;
   border-collapse: collapse;
@@ -895,7 +801,7 @@ h3 {
   th, td { padding: 0.5rem 0.75rem; text-align: left; vertical-align: middle; border-bottom: 1px solid var(--line); }
   thead th { padding-block: 0; height: 2.25rem; background: var(--tile); color: var(--sub); font-size: 0.75rem; font-weight: 500; white-space: nowrap; }
   tbody tr:hover > td { background: var(--slate-a2); }
-  tbody tr.is-cur > td { background: var(--indigo-a3); }
+  tbody tr.is-cur > td { background: var(--accbg); }
   tbody tr.is-cur > td:first-child { box-shadow: inset 2px 0 0 var(--acc); }
 
   &__sort {
@@ -910,9 +816,9 @@ h3 {
     cursor: pointer;
     &:hover { color: var(--ink); }
     &.is-on { color: var(--ink); font-weight: 600; }
-    &:focus-visible { outline: 2px solid var(--indigo-8); outline-offset: 2px; }
+    &:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
   }
-  &__arrow { display: inline-flex; align-items: center; font-size: 0.625rem; color: var(--slate-a9); }
+  &__arrow { display: inline-flex; align-items: center; font-size: 0.625rem; color: var(--slate-a9); .its-th-sort-icon { width: 0.75rem; height: 0.75rem; } } // its-ui SortIcon 크기는 its-ui 머리칸 안에서만 정해져 여기서 (여백 점검 2026-12-01)
   &__sort.is-on &__arrow { color: var(--acc); }
   &__dir { display: block; width: 0.6875rem; height: 0.6875rem; }
 
@@ -925,8 +831,8 @@ h3 {
   &__c-time, &__c-prog { color: var(--sub); font-size: 0.75rem; }
   &__c-acts { white-space: nowrap; text-align: right; .jobs__acts { justify-content: flex-end; } }
   // 고르기 칸 — 체크박스만 (줄 앞, 좁게). 고른 줄은 옅은 강조 바탕
-  &__c-sel { width: 2.25rem; padding-right: 0 !important; .ck { display: inline-flex; } }
-  tbody tr.is-sel > td { background: var(--indigo-a2); }
+  &__c-sel { width: 2.25rem; padding-right: 0 !important; .its-check { display: inline-flex; } }
+  tbody tr.is-sel > td { background: color-mix(in srgb, var(--accbg) 50%, transparent); }
   // 표 위 막대 — 늘 보인다. 평소엔 옅은 회색(작업 수), 하나라도 고르면(.is-on) 강조색 + 일괄 단추.
   // 높이 = 위아래 여백 + 작은 단추(2rem) — 단추가 나타나고 사라져도 표가 밀리지 않게
   &__bulk {
@@ -956,45 +862,54 @@ h3 {
   }
 }
 
-// 변환 내역 줄의 「복제」(다른 판매처용) 메뉴 — 상자·항목 모양은 프로필 메뉴(.profile__pop · .profile__item)와 같다
+// 변환 내역 줄의 「복제」(다른 판매처용) 메뉴 — 상자·항목 모양은 프로필 메뉴(.its-action-menu-pop · .its-action-menu-item)와 같다
 // 변환 내역 줄 끝 「⋯」 메뉴 (작업 정보 편집 · 이미지 서버에서 지우기 · 휴지통으로)
 // 상자(popover) 여백 = 항목 사이 간격 (2026-11-25 사용자): 상자 안쪽 0.5rem(8px) ≈ 항목 사이 4 + 1 + 4 = 9px. 항목(단추)은 넉넉하게 — 옆 0.75rem · 높이 2.25rem
 .jobs__rowmenu {
   width: max-content; // 가장 긴 항목(이름 + 옆 설명)에 맞춰 — 넘치면 오른쪽 여백만 줄어 보임
   min-width: 14rem;
   padding: 0.5rem;
-  .profile__item { min-height: 2.25rem; padding: 0 0.75rem; }
-  .profile__sep { margin: 0.25rem 0; }
   &-ico { display: inline-flex; align-items: center; gap: $sp-2; }
   &-sub { color: var(--sub); font-size: 0.75rem; }
   [data-highlighted] &-sub { color: inherit; }
 }
 
-// 확인 창 (Radix Dialog) — 가운데 떠 있는 상자 + 뒤를 어둡게
-.dlg__overlay { position: fixed; inset: 0; z-index: 60; background: var(--slate-a8); animation: rx-in 0.12s ease-out; }
-.dlg {
+// 창 — 동작(포커스 가두기·Esc·바깥 클릭·초점 되돌리기)은 Radix Dialog, 모양은 its-ui Modal 클래스 (2026-12-01)
+//   바탕 .its-modal-backdrop.its-dialog-backdrop · 제목 .its-modal-title. 카드 면(바탕·테두리·그림자)은 its-ui .its-card.its-modal 과 같은 값을 여기 적는다
+//   (.its-card 를 붙이면 its-ui 의 .its-card p · h3 자손 규칙이 창 안 문단 여백을 바꿔서 — 여백 점검 2026-12-01)
+// its-ui Modal 컴포넌트는 포커스 가두기가 없고 바탕 안에 카드를 넣는 구조라 쓰지 않고, Radix 의 형제 구조에 맞춰
+// its-ui ConfirmDialog(.its-confirm)와 같은 방식으로 가운데 고정한다. 단순 확인은 ConfirmDialog 를 그대로 쓴다
+.its-modal.its-dialog {
+  background: var(--its-card);
+  border: 1px solid var(--its-line2);
+  border-radius: 0;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.2), 0 1px 4px rgba(0, 0, 0, 0.1);
   position: fixed;
   top: 50%;
   left: 50%;
-  z-index: 61;
+  z-index: calc(var(--its-z-modal) + 1);
   transform: translate(-50%, -50%);
   width: min(34rem, calc(100vw - 2rem));
+  max-width: none;
   max-height: calc(100vh - 4rem);
+  margin: 0;
   overflow: auto;
   padding: $sp-5;
   display: grid;
   gap: $sp-3;
-  @extend %float; // 흰 면 + 떠 있는 그림자 (메뉴·달력과 같은 모양). z-index 는 위 61 이 이긴다
+  text-align: left;
   color: var(--ink2);
   font-size: 0.875rem;
   &:focus-visible { outline: none; }
-  &__title { margin: 0; font-size: 1.0625rem; color: var(--ink); }
-  &__sub { margin: -$sp-2 0 0; color: var(--sub); font-size: 0.8125rem; }
-  &__actions { display: flex; justify-content: flex-end; gap: $sp-2; margin-top: $sp-2; }
+  .its-modal-title { margin: 0; font-size: 1.125rem; color: var(--ink); } // its-ui ConfirmDialog 제목과 같은 크기
+  .dlg__sub { margin: -$sp-2 0 0; color: var(--sub); font-size: 0.8125rem; }
+  .dlg__actions { display: flex; justify-content: flex-end; gap: $sp-2; margin-top: $sp-2; }
   .msg { margin: 0; }
+  // 창에 바로 든 문단은 브라우저 기본 위아래 여백(1em)을 빼고 칸 간격(gap)만 — 설명 위아래가 30~45px 로 벌어지던 것 (여백 점검 2026-12-01)
+  > p { margin: 0; }
   // 큰 창 — 「에디터 미리보기」(TesterDialog). 화면을 거의 다 덮고, 안의 패널이 여백을 갖는다
   // translate(-50%) 가운데 맞춤은 창 크기가 홀수 px 이면 소수점 위치가 돼 스크롤바 위아래가 테두리와 1~2px 어긋난다 (2026-11-30 사용자) → 사방 여백으로 정수 위치
-  &--wide {
+  &.its-dialog--wide {
     inset: 1.25rem;
     transform: none;
     width: auto;
@@ -1008,15 +923,18 @@ h3 {
   }
 }
 
-// 접속 권한 확인 중 창 (광고 인사이트 AccessChecking 과 같은 모양, .dlg 위에 얹음) — 금방 끝나면 깜빡이지 않게 0.3초 늦게 나타난다
-.access-checking {
+// 접속 권한 확인 중 창 (광고 인사이트 AccessChecking 과 같은 모양, 창(.its-dialog) 위에 얹음) — 금방 끝나면 깜빡이지 않게 0.3초 늦게 나타난다
+// 창 상자 규칙(.its-modal.its-dialog)보다 우선하도록 같은 클래스를 함께 쓴다
+.its-modal.its-dialog.access-checking {
   width: min(22rem, calc(100vw - 2rem));
   justify-items: center;
   gap: $sp-2;
   text-align: center;
   // 투명도만 — rx-in 의 transform 은 가운데 맞춤(translate)을 덮는다
   animation: access-checking-in 0.25s ease-out 0.3s both;
-  &__overlay { animation-delay: 0.3s; animation-fill-mode: both; }
+}
+.access-checking {
+  &__overlay { animation: access-checking-in 0.25s ease-out 0.3s both; }
   .gate__desc { margin: 0; }
   &__reload { margin-top: $sp-3; }
   // 자물쇠 둘레를 도는 링 — 확인 중임을 보여 준다
@@ -1032,7 +950,7 @@ h3 {
       border-radius: 50%;
       border: 2px solid transparent;
       border-top-color: var(--acc);
-      animation: spin 0.8s linear infinite;
+      animation: its-btn-spin 0.8s linear infinite;
     }
   }
 }
@@ -1042,81 +960,6 @@ h3 {
   .access-checking__icon::after { animation-duration: 2.4s; }
 }
 
-// 변환 내역 기간 (PeriodPicker) — 단추는 선택 상자(.sel) 그대로, 열면 왼쪽 빠른 선택 + 오른쪽 달력
-// 달력 칠하기(시작·끝 진한 면, 사이 옅은 면, 일 빨강·토 파랑)는 광고 인사이트 달력과 같은 규칙
-.period {
-  &.is-on .sel__value { color: var(--ink); font-weight: 600; }
-  &__pop {
-    @extend %float;
-    display: flex;
-    gap: $sp-3;
-    padding: $sp-3;
-    animation: rx-in 0.1s ease-out;
-    &:focus-visible { outline: none; }
-  }
-  &__presets {
-    margin: 0;
-    padding: 0 $sp-3 0 0;
-    list-style: none;
-    display: grid;
-    align-content: start;
-    gap: 0.125rem;
-    border-right: 1px solid var(--line);
-  }
-  &__preset {
-    @extend %item;
-    width: 100%;
-    min-width: 6.5rem;
-    border: 0;
-    background: none;
-    font: inherit;
-    font-size: 0.8125rem;
-    &.is-on { color: var(--indigo-11); font-weight: 600; }
-    &:hover { background: var(--slate-a3); }
-    &:focus-visible { @extend %focus; }
-  }
-  &__cal { display: grid; gap: $sp-2; width: 15.75rem; }
-  &__head { display: flex; align-items: center; justify-content: space-between; }
-  &__title { font-size: 0.875rem; color: var(--ink); }
-  &__nav {
-    display: inline-grid;
-    place-items: center;
-    width: 1.75rem;
-    height: 1.75rem;
-    border: 0;
-    background: none;
-    color: var(--slate-a11);
-    cursor: pointer;
-    svg { width: 0.875rem; height: 0.875rem; }
-    &:hover:not(:disabled) { background: var(--slate-a3); }
-    &:disabled { color: var(--slate-a7); cursor: default; }
-    &:focus-visible { @extend %focus; }
-  }
-
-  &__grid { display: grid; grid-template-columns: repeat(7, 2.25rem); row-gap: 0.125rem; }
-  &__wd { height: 1.75rem; display: grid; place-items: center; font-size: 0.6875rem; color: var(--sub); &.sun { color: var(--red-11); } &.sat { color: var(--blue-11); } }
-  &__day {
-    height: 2rem;
-    border: 0;
-    background: none;
-    font: inherit;
-    font-size: 0.8125rem;
-    font-variant-numeric: tabular-nums;
-    color: var(--ink);
-    cursor: pointer;
-    &.sun { color: var(--red-11); }
-    &.sat { color: var(--blue-11); }
-    &.today { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
-    &:hover:not(:disabled) { background: var(--slate-a3); }
-    &.in { background: var(--indigo-a3); }
-    &.start, &.end { background: var(--indigo-9); color: #fff; }
-    &:disabled { color: var(--slate-a7); cursor: default; }
-    &:focus-visible { @extend %focus; position: relative; }
-  }
-  &__sum { margin: 0; font-size: 0.75rem; color: var(--sub); min-height: 1.125rem; }
-  &__actions { display: flex; justify-content: flex-end; gap: $sp-2; }
-}
-
 // 「작업 정보 편집」 창 — 칸은 만들기 설정의 작업 기록과 같다 (JobInfoFields)
 .jobinfo {
   &__form { display: grid; gap: $sp-3; }
@@ -1124,14 +967,14 @@ h3 {
 }
 
 // 휴지통 안내 — 영구 삭제하면 이미지 서버 이미지도 지워진다 (주의 상자)
-.jobs__trash-note { margin: $sp-2 0; padding: $sp-2 $sp-3; @include callout(amber); font-size: $fs-sm; b { font-weight: 600; } }
+.jobs__trash-note { margin: $sp-2 0; padding: 0.75rem 1rem; @include callout(amber); font-size: $fs-sm; b { font-weight: 600; } } // its-ui Notice 와 같은 색·테두리 (role="note" 라 Notice 를 쓰지 않음)
 
 // 「휴지통으로 옮기기」 확인 창 — 이미지도 지울지 고르는 칸 (기본 꺼짐)
-.trashask__img { display: grid; gap: $sp-row; margin-top: $sp-3; padding: $sp-3; background: var(--tile); }
+.trashask__img { display: grid; gap: $sp-row; padding: $sp-3; background: var(--tile); } // 위 간격은 창 칸 간격(gap)만 (여백 점검 2026-12-01)
 
 // 「PSD 교체」 확인 창 — 바꿀 작업 (여러 개면 하나 고름) · 그대로 두는 것 / 지우는 것
 .psdswap {
-  &__list { margin: $sp-3 0 0; padding: 0; list-style: none; display: grid; gap: $sp-2; max-height: 16rem; overflow: auto; }
+  &__list { margin: 0; padding: 0; list-style: none; display: grid; gap: $sp-2; max-height: 16rem; overflow: auto; } // 위 간격은 창 칸 간격(gap)만 (여백 점검 2026-12-01)
   &__job {
     display: flex; align-items: flex-start; gap: $sp-2; padding: $sp-2 $sp-3; background: var(--tile); cursor: pointer;
     &.is-on { outline: 1px solid var(--acc); }
@@ -1181,7 +1024,8 @@ h3 {
   align-items: center;
   gap: $sp-1;
   margin: $sp-4 0 0;
-  &-gap { padding: 0 $sp-1; color: var(--sub); }
+  .its-pagination { margin: 0; } // 번호 모양은 its-ui Pagination
+  &-nav { display: flex; gap: $sp-1; }
   &-n { margin-left: $sp-3; color: var(--sub); font-size: $fs-xs; font-variant-numeric: tabular-nums; }
   &--one .jobs__pager-n { margin-left: 0; }
 }

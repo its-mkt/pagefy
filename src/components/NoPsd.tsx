@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CircleCheck, Download, Ellipsis, FileUp, FolderOpen, FolderSearch, X } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
-import { Button } from './Button';
+import { Button, Spinner, StatusBadge } from '@its-mkt/its-ui';
 import { Tip } from './ui';
 import type { Job } from '../lib/jobs';
 import { download } from '../lib/util';
@@ -120,7 +120,7 @@ export function NoPsdHead({ info, html, name }: { info: NoPsdInfo; html: string;
         {name} <small>{when(job.updatedAt)} 저장 · 이 PC에 PSD 없음</small>
       </h2>
       <div className="nopsd__acts">
-        {shared.state === 'checking' && <span className="badge">공유 폴더 PSD 확인 중</span>}
+        {shared.state === 'checking' && <StatusBadge level="neutral" size="sm">공유 폴더 PSD 확인 중</StatusBadge>}
         {shared.state === 'found' && (
           <Tip content={`${shared.file.name} — 열면 다시 만들기·수정 요청·이미지 다시 올리기를 할 수 있습니다`}>
             <Button size="sm" onClick={pickPsd}>
@@ -139,20 +139,20 @@ export function NoPsdHead({ info, html, name }: { info: NoPsdInfo; html: string;
         )}
         <DropdownMenu.Root modal={false}>
           <Tip content="더 보기 — HTML 파일 받기 · 공유 폴더에서 PSD 찾기">
-            <DropdownMenu.Trigger className="btn btn--icon" aria-label="더 보기">
-              <Ellipsis className="btn__ico" />
+            <DropdownMenu.Trigger asChild>
+              <Button iconOnly icon={Ellipsis} aria-label="더 보기" />
             </DropdownMenu.Trigger>
           </Tip>
           <DropdownMenu.Portal>
-            <DropdownMenu.Content className="profile__pop jobs__rowmenu" align="end" sideOffset={6} collisionPadding={8}>
-              <DropdownMenu.Item className="profile__item" disabled={!html} onSelect={() => download(new Blob([html], { type: 'text/html' }), `${name}.html`)}>
+            <DropdownMenu.Content className="its-action-menu-pop jobs__rowmenu" align="end" sideOffset={6} collisionPadding={8}>
+              <DropdownMenu.Item className="its-action-menu-item" disabled={!html} onSelect={() => download(new Blob([html], { type: 'text/html' }), `${name}.html`)}>
                 <span className="jobs__rowmenu-ico">
                   <Download className="btn__ico" />
                   HTML 파일 받기
                 </span>
               </DropdownMenu.Item>
               {shared.state !== 'checking' && (
-                <DropdownMenu.Item className="profile__item" onSelect={findOnShare}>
+                <DropdownMenu.Item className="its-action-menu-item" onSelect={findOnShare}>
                   <span className="jobs__rowmenu-ico">
                     <FolderSearch className="btn__ico" />
                     공유 폴더에서 PSD 다시 찾기
@@ -164,7 +164,7 @@ export function NoPsdHead({ info, html, name }: { info: NoPsdInfo; html: string;
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
         <Tip content="닫기">
-          <Button icon aria-label="결과 닫기" onClick={onClose}>
+          <Button iconOnly aria-label="결과 닫기" onClick={onClose}>
             <X className="btn__ico" />
           </Button>
         </Tip>
@@ -188,16 +188,16 @@ export function NoPsdHead({ info, html, name }: { info: NoPsdInfo; html: string;
 export function ImgBadge({ img }: { img: ImgCheck }) {
   if (img.state === 'checking')
     return (
-      <span className="badge">
-        <span className="spinner" aria-hidden="true" /> 이미지 서버 확인 중 {img.done}/{img.total}
-      </span>
+      <StatusBadge level="neutral" size="sm">
+        <Spinner size="sm" label={null} /> 이미지 서버 확인 중 {img.done}/{img.total}
+      </StatusBadge>
     );
   if (img.state === 'ok')
     return (
-      <span className="badge badge--ok">
+      <StatusBadge level="ok" size="sm">
         <CircleCheck className="btn__ico" /> 이미지 {img.total}장 서버 확인
-      </span>
+      </StatusBadge>
     );
-  if (img.state === 'missing') return <span className="badge badge--error">이미지 {img.missing.length}/{img.total}장 없음</span>;
-  return <span className="badge">확인할 서버 이미지 없음</span>;
+  if (img.state === 'missing') return <StatusBadge level="error" size="sm">이미지 {img.missing.length}/{img.total}장 없음</StatusBadge>;
+  return <StatusBadge level="neutral" size="sm">확인할 서버 이미지 없음</StatusBadge>;
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Tooltip } from 'radix-ui';
-import { Button } from './Button';
+import { Button, TextInput, Textarea, StatusBadge } from '@its-mkt/its-ui';
 import { GODO_BOARDS, GODO_TARGET_LABEL, boardIdOk, boardLabel, defaultBoard, pickBoard, type Channel, type GodoChannel, type GodoTarget, type HealthInfo } from '../../shared/types';
 import { SLUG_BLOCK, readLocal, toSlug } from '../lib/util';
 import Select from './Select';
@@ -200,7 +200,7 @@ export default function SettingsPanel({ settings: s, onChange, baseUrl, canGener
           {/* 「설정 바꾸기」 글자 대신 펼치기 꺾쇠 (2026-11-25 사용자) — 뜻은 화면 읽기 이름·툴팁으로 */}
           <div className="setrow__acts">
             <Tip content="만들기 설정 펼치기">
-              <Button type="button" size="sm" icon className="setrow__fold" aria-label="만들기 설정 펼치기" aria-expanded={false} onClick={() => setExpanded(true)}>
+              <Button type="button" size="sm" iconOnly className="setrow__fold" aria-label="만들기 설정 펼치기" aria-expanded={false} onClick={() => setExpanded(true)}>
                 <ChevronDown className="btn__ico" />
               </Button>
             </Tip>
@@ -218,7 +218,7 @@ export default function SettingsPanel({ settings: s, onChange, baseUrl, canGener
         <h2 className="panel__title">만들기 설정</h2>
         {collapsed && (
           <Tip content="만들기 설정 접기">
-            <Button type="button" size="sm" icon className="setrow__fold is-open" aria-label="만들기 설정 접기" aria-expanded onClick={() => setExpanded(false)}>
+            <Button type="button" size="sm" iconOnly className="setrow__fold is-open" aria-label="만들기 설정 접기" aria-expanded onClick={() => setExpanded(false)}>
               <ChevronDown className="btn__ico" />
             </Button>
           </Tip>
@@ -278,7 +278,7 @@ export default function SettingsPanel({ settings: s, onChange, baseUrl, canGener
                   (boards ? (
                     <Select<string> aria-label="게시판" value={board} onChange={(v) => set('board', v)} options={boards.map((b) => ({ value: b.id, label: b.label }))} />
                   ) : (
-                    <input
+                    <TextInput
                       className={`setup__board${boardIdOk(board) ? '' : ' is-bad'}`}
                       aria-label="게시판 폴더 이름 (영문)"
                       aria-invalid={!boardIdOk(board)}
@@ -307,19 +307,19 @@ export default function SettingsPanel({ settings: s, onChange, baseUrl, canGener
         <div className="form">
           <label>
             <span>제품명 (폴더명·HTML 파일명) <em className="req" title="필수 입력">*</em></span>
-            <input value={s.productName} aria-required="true" data-attn={!s.productName.trim() || undefined} onChange={(e) => onChange({ ...s, productName: e.target.value, slug: toSlug(e.target.value) || s.slug })} placeholder="예) ZGX Nano AI Station" />
+            <TextInput value={s.productName} aria-required="true" data-attn={!s.productName.trim() || undefined} onChange={(e) => onChange({ ...s, productName: e.target.value, slug: toSlug(e.target.value) || s.slug })} placeholder="예) ZGX Nano AI Station" />
           </label>
           {/* 서버 폴더 이름은 이미지 주소에 들어가고 한 번 정하면 바꾸지 않는다(규칙 6-1) → 제품명 옆에 늘 보이게 */}
           <label>
             <span>서버 폴더 이름 (영문 · 이미지 주소에 들어감) <em className="req" title="필수 입력">*</em></span>
-            <input value={s.slug} aria-required="true" className={slugOk ? '' : 'is-bad'} aria-invalid={!slugOk} data-attn={!slugOk || undefined} onChange={(e) => set('slug', e.target.value.trim().toLowerCase())} placeholder="예) zgx-nano-ai-station" spellCheck={false} />
+            <TextInput value={s.slug} aria-required="true" className={slugOk ? '' : 'is-bad'} aria-invalid={!slugOk} data-attn={!slugOk || undefined} onChange={(e) => set('slug', e.target.value.trim().toLowerCase())} placeholder="예) zgx-nano-ai-station" spellCheck={false} />
             {slugOk && savedSlug && savedSlug === s.slug && <small>이 제품에 전에 쓴 이름입니다. 바꾸면 이미지 주소가 달라집니다.</small>}
             {slugOk && savedSlug && savedSlug !== s.slug && (
               <small className="msg--error">
                 전에 쓴 이름은 "{savedSlug}" 입니다. 한 번 정하면 바꾸지 않습니다.{' '}
-                <button type="button" className="link-btn" onClick={() => set('slug', savedSlug)}>
+                <Button variant="link" onClick={() => set('slug', savedSlug)}>
                   되돌리기
-                </button>
+                </Button>
               </small>
             )}
             {slugOk && !savedSlug && /[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(s.productName) && s.slug === toSlug(s.productName.trim()) && (
@@ -334,7 +334,7 @@ export default function SettingsPanel({ settings: s, onChange, baseUrl, canGener
         <div className="adv">
           <div className="adv__head">
             <span className="adv__title">HTML 이미지 주소</span>
-            {!rootOk && <span className="badge badge--error">고칠 것 있음</span>}
+            {!rootOk && <StatusBadge level="error" size="sm">고칠 것 있음</StatusBadge>}
           </div>
           <div className="adv__body">
             {rootOk && !slugOk && <p className="adv__url"><small>서버 폴더 이름을 고치면 이미지 주소가 여기에 나옵니다.</small></p>}
@@ -348,7 +348,7 @@ export default function SettingsPanel({ settings: s, onChange, baseUrl, canGener
               <div className="form">
                 <label className="form__wide">
                   <span>이미지 공개 주소 루트 (팀 공용 값 — 보통 바꾸지 않음) <em className="req" title="필수 입력">*</em></span>
-                  <input value={s.publicRoot} aria-required="true" className="is-bad" aria-invalid={true} onChange={(e) => set('publicRoot', e.target.value)} spellCheck={false} />
+                  <TextInput value={s.publicRoot} aria-required="true" className="is-bad" aria-invalid={true} onChange={(e) => set('publicRoot', e.target.value)} spellCheck={false} />
                   <small className="msg--error">https:// 로 시작하는 주소를 넣으세요.</small>
                 </label>
               </div>
@@ -358,7 +358,7 @@ export default function SettingsPanel({ settings: s, onChange, baseUrl, canGener
         <div className="form setup__extra">
           <label className="form__wide">
             <span>추가 지시 (선택)</span>
-            <textarea rows={2} value={s.extra} onChange={(e) => set('extra', e.target.value)} placeholder="예) 마지막 포트 섹션은 표로 만들어 줘 / 헤드카피는 이미지로 구워 줘" />
+            <Textarea rows={2} value={s.extra} onChange={(e) => set('extra', e.target.value)} placeholder="예) 마지막 포트 섹션은 표로 만들어 줘 / 헤드카피는 이미지로 구워 줘" />
             <small>Claude 에게 보내는 지시입니다. 기록용 설명은 아래 「메모」에 적으세요.</small>
           </label>
         </div>

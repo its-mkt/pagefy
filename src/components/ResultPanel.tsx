@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button } from './Button';
+import { Button, Spinner, Textarea, StatusBadge } from '@its-mkt/its-ui';
 import { Tabs } from 'radix-ui';
 import { godoMaxWidth } from '../../shared/width';
 import { marketWidth } from '../../shared/markets';
@@ -364,7 +364,7 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
       {running && (
         <div className="progress">
           <p className="progress__now">
-            <span className="spinner" />
+            <Spinner size="sm" label={null} />
             <span className="progress__label">{prog.label}</span>
             <span className="progress__pct">{pct}%</span>
             {run.startedAt && <Elapsed since={run.startedAt} className="progress__time" suffix=" 지남" />}
@@ -480,9 +480,9 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
                 <ImgBadge img={img} />
               ) : (
                 <>
-                  {errTotal > 0 && <span className="badge badge--error">오류 {errTotal}</span>}
-                  {nWarn > 0 && <span className="badge badge--warn">확인 {nWarn}</span>}
-                  <span className="badge badge--ok">통과 {passed.length}</span>
+                  {errTotal > 0 && <StatusBadge level="error" size="sm">오류 {errTotal}</StatusBadge>}
+                  {nWarn > 0 && <StatusBadge level="warn" size="sm">확인 {nWarn}</StatusBadge>}
+                  <StatusBadge level="ok" size="sm">통과 {passed.length}</StatusBadge>
                 </>
               )}
               {/* 이번 변환(또는 수정 요청)에 걸린 시간 — 대부분은 Claude 구조 계획, 나머지는 이 PC 의 코드 생성·점검 */}
@@ -504,11 +504,11 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
                   {noPsd ? (
                     <p className="gstep__title">
                       {img.state === 'checking' ? (
-                        <><span className="spinner" /> 이미지 서버 확인 중 {img.done}/{img.total} — 끝나면 복사할 수 있습니다</>
+                        <><Spinner size="sm" label={null} /> 이미지 서버 확인 중 {img.done}/{img.total} — 끝나면 복사할 수 있습니다</>
                       ) : img.state === 'missing' ? (
                         <span>
                           이미지 서버에서 열리지 않는 이미지 <b>{img.missing.length}장</b> ({img.missing.slice(0, 3).join(', ')}{img.missing.length > 3 ? ' …' : ''}) — 그대로 붙여넣으면 빈칸이 됩니다. 이 PC 에는 PSD 가 없어 다시 올릴 수 없으니 위 「PSD 열기/선택」로 열어 「이미지 올리고 HTML 복사」를 눌러 주세요.{' '}
-                          <button type="button" className="link-btn" onClick={recheck}>다시 확인</button>
+                          <Button variant="link" onClick={recheck}>다시 확인</Button>
                         </span>
                       ) : (
                         <span>{img.state === 'ok' ? `이미지 ${img.total}장 모두 이미지 서버에 있습니다` : '확인할 서버 이미지가 없습니다'}</span>
@@ -516,7 +516,7 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
                     </p>
                   ) : (
                   <p className="gstep__title">
-                    {gate === 'busy' ? <><span className="spinner" /> 재검증 진행 중 — 끝나면 결과를 보고 복사하세요</> : gate === 'blocked' ? <span>오류 <b>{errTotal}건</b>이 남아 있습니다</span> : <span>문제 없음{nWarn > 0 ? <small> · 확인 {nWarn}건은 참고만</small> : null}</span>}
+                    {gate === 'busy' ? <><Spinner size="sm" label={null} /> 재검증 진행 중 — 끝나면 결과를 보고 복사하세요</> : gate === 'blocked' ? <span>오류 <b>{errTotal}건</b>이 남아 있습니다</span> : <span>문제 없음{nWarn > 0 ? <small> · 확인 {nWarn}건은 참고만</small> : null}</span>}
                   </p>
                   )}
                   {!noPsd && gate !== 'ready' && (
@@ -547,14 +547,15 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
                   <p className="gstep__title"><span>{noPsd ? 'HTML 복사' : '이미지 올리고 HTML 복사'}{locked && <small> · 1단계를 마치면 눌립니다</small>}</span></p>
             <div className="getit__main">
               <div className="getit__btns">
-              <button
-                className={`btn ${(noPsd || autoUpload || imgReady) && gate !== 'busy' && !locked ? 'btn--primary' : ''} getit__copy`}
-                disabled={!result.parsed.html || upBusy || (!noPsd && !autoUpload && !imgReady) || (!!noPsd && gate === 'busy') || dirty || locked}
+              <Button
+                variant={(noPsd || autoUpload || imgReady) && gate !== 'busy' && !locked ? 'primary' : undefined}
+                className="getit__copy"
+                loading={upBusy}
+                disabled={!result.parsed.html || (!noPsd && !autoUpload && !imgReady) || (!!noPsd && gate === 'busy') || dirty || locked}
                 onClick={() => copyHtml()}
               >
                 {upBusy ? (
                   <>
-                    <span className="spinner" />
                     {upload!.phase === 'checking' ? '이미지 서버 확인 중…' : upload!.phase === 'uploading' ? `이미지 올리는 중 ${upload!.done}/${upload!.total}` : upload!.phase === 'removing' ? `이미지 지우는 중 ${upload!.done}/${upload!.total}` : '이미지 주소 확인 중…'}
                   </>
                 ) : copied === 'html' ? (
@@ -562,7 +563,7 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
                 ) : (
                   autoUpload && upload!.phase !== 'done' ? '이미지 올리고 HTML 복사' : 'HTML 복사'
                 )}
-              </button>
+              </Button>
               {/* 붙여넣기 전에 — 에디터 미리보기 모달에 지금 결과를 불러 연다.
                   예전엔 안내 글 아래 글자 링크라 설명처럼 묻혀서(2026-11-25 의견) 복사 버튼 옆 보조 버튼으로. 복사가 막혀 있어도(이미지 올리기 전) 미리 볼 수 있다 */}
               {onOpenTester && (
@@ -582,17 +583,17 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
                 {dirty ? (
                   <span className="getit__note getit__unsaved" role="alert">
                     「수정」에 저장하지 않은 고침이 있어 복사를 막았습니다 — 저장하거나 되돌린 뒤 복사하세요.
-                    <button type="button" className="link-btn" onClick={() => setTab('edit')}>
+                    <Button variant="link" onClick={() => setTab('edit')}>
                       수정으로 가기
-                    </button>
+                    </Button>
                   </span>
                 ) : (
                   edited !== null && (
                     <span className="getit__note getit__edited">
                       「수정」에서 저장한 HTML을 복사합니다.
-                      <button type="button" className="link-btn" onClick={() => setTab('edit')}>
+                      <Button variant="link" onClick={() => setTab('edit')}>
                         손본 내용 보기
-                      </button>
+                      </Button>
                     </span>
                   )
                 )}
@@ -602,7 +603,7 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
                   <span className="getit__note">
                     이미지 {upload!.total}장은 이미지 서버에 올라가 있습니다{upload!.restored ? ' (전에 올린 것)' : ` (모두 열리는 것 확인${upload!.overwritten ? ` · ${upload!.overwritten}장 덮어씀` : ''})`}.
                     {onUndoUpload && !undoAsk && !!upload!.record?.length && (
-                      <button className="link-btn" onClick={() => { setUndoAsk(true); setUndoSure(false); }}>잘못 올렸으면 되돌리기</button>
+                      <Button variant="link" onClick={() => { setUndoAsk(true); setUndoSure(false); }}>잘못 올렸으면 되돌리기</Button>
                     )}
                   </span>
                 )}
@@ -712,7 +713,7 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
           {godo && result.meta.target !== 'board' && <GodoCheckBox html={copySection(result.parsed.html)} folder={`/${result.meta.channel}/${result.meta.slug}/`} link={regLink} onLink={onRegLink} />}
 
           <Tabs.Root value={tab} onValueChange={(v) => setTab(v as Tab)}>
-          <Tabs.List className="tabs" aria-label="결과 보기">
+          <Tabs.List className="its-tabs tabs" aria-label="결과 보기">
             {(
               [
                 ['preview', '미리보기'],
@@ -724,7 +725,7 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
               // PSD 없이 연 작업은 잘라 둔 이미지가 없다 (이미지는 서버에 있음)
               .filter(([k]) => !(noPsd && k === 'images'))
               .map(([k, label]) => (
-              <Tabs.Trigger key={k} value={k} className="tabs__tab">{label}</Tabs.Trigger>
+              <Tabs.Trigger key={k} value={k}>{label}</Tabs.Trigger>
             ))}
           </Tabs.List>
 
@@ -836,7 +837,7 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
               onDragLeave={codeEngine ? () => setDropOver(false) : undefined}
               onDrop={codeEngine ? (e) => { e.preventDefault(); setDropOver(false); void takeFiles([...e.dataTransfer.files]); } : undefined}
             >
-              <textarea
+              <Textarea
                 rows={3}
                 value={feedback}
                 onChange={(e) => setFeedback(e.target.value)}
@@ -864,8 +865,8 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
                 </div>
               )}
             </div>
-            <button
-              className={`btn ${feedback.trim() ? "btn--primary" : ""}`}
+            <Button
+              variant={feedback.trim() ? 'primary' : undefined}
               disabled={!feedback.trim() || shotBusy}
               onClick={() => {
                 const ids = target === 'all' ? result.sections.map((s) => s.id) : [target];
@@ -878,7 +879,7 @@ export default function ResultPanel({ run, result, loaded, noPsd, revisionCount,
               }}
             >
               수정 요청
-            </button>
+            </Button>
           </div>
           </>}
         </>
@@ -1111,33 +1112,26 @@ function SharedSave({ result, loaded, onSaved, primary, label = '공유 폴더�
   return (
     <div className="shared">
       <div className="shared__row">
-        <button className={`btn btn--sm${primary ? ' btn--primary' : ''}`} disabled={busy || !result.parsed.html} onClick={() => start(false)}>
-          {busy ? (
-            <>
-              <span className="spinner" />
-              {st.msg}
-            </>
-          ) : (
-            label
-          )}
-        </button>
+        <Button size="sm" variant={primary ? 'primary' : undefined} loading={busy} disabled={!result.parsed.html} onClick={() => start(false)}>
+          {busy ? st.msg : label}
+        </Button>
         {/* 버튼 오른쪽: 무엇을 · 어디에(경로) · 처음 안내를 한 덩어리로 */}
         <span className="shared__desc">
           <span>
             HTML · 이미지 · PSD 를 폴더째 보관합니다
             {rootName && !busy && (
-              <button className="link-btn" onClick={() => start(true)}>
+              <Button variant="link" onClick={() => start(true)}>
                 다른 폴더 고르기
-              </button>
+              </Button>
             )}
           </span>
           <code className="shared__where" title={where}>{where}</code>
           {!rootName && st.s === 'idle' && (
             <small className="hint">
               처음 한 번 폴더 고르기 창이 열립니다 — {SHARED_ROOT} 폴더를 고르세요 (창 아래 「폴더」 칸에 이 경로를 붙여넣으면 바로 갑니다).
-              <button className="link-btn" onClick={() => void copyText(SHARED_ROOT).then((ok) => ok && setPathCopied(true))}>
+              <Button variant="link" onClick={() => void copyText(SHARED_ROOT).then((ok) => ok && setPathCopied(true))}>
                 {pathCopied ? '경로 복사됨' : '경로 복사'}
-              </button>
+              </Button>
             </small>
           )}
           {changed && st.s === 'idle' && <small className="hint">폴더 이름에 쓸 수 없는 글자를 빼고 「{folder}」로 저장합니다.</small>}
@@ -1211,7 +1205,7 @@ function ManualSteps(p: {
   return (
     <section className={`msteps${p.ready ? ' is-ready' : ''}`} aria-label="이미지 직접 올리기">
       <header className="msteps__head">
-        <span className={`badge ${p.ready ? 'badge--ok' : 'badge--warn'}`}>{p.ready ? '이미지 준비됨' : '붙여넣기 전에'}</span>
+        <StatusBadge level={p.ready ? 'ok' : 'warn'} size="sm">{p.ready ? '이미지 준비됨' : '붙여넣기 전에'}</StatusBadge>
         {p.ready ? (
           <p>
             <b>이미지 {p.count}장을 올렸습니다.</b> 이제 HTML 을 복사해 붙여넣으세요.
@@ -1247,9 +1241,9 @@ function ManualSteps(p: {
                   저장 창이 열리면 공유 폴더(<code>{p.folder.split('\\').slice(-2).join('\\')}</code>)에 저장하고 풉니다. <code>img</code> 폴더에 이미지 {p.count}장이 있습니다.
                 </span>
                 <div className="msteps__act">
-                  <button type="button" className={`btn btn--sm${now === 1 ? ' btn--primary' : ''}`} disabled={p.zipping} onClick={p.onZip}>
+                  <Button size="sm" variant={now === 1 ? 'primary' : undefined} loading={p.zipping} onClick={p.onZip}>
                     {p.zipping ? 'zip 만드는 중…' : p.zipDone ? 'zip 다시 받기' : 'zip 저장하기'}
-                  </button>
+                  </Button>
                   <Button type="button" size="sm" onClick={p.onCopyFolder}>
                     {p.folderCopied ? '복사됨 — 탐색기 주소창에 붙여넣으세요' : '공유 폴더 주소 복사'}
                   </Button>

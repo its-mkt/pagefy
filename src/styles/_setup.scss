@@ -1,7 +1,7 @@
 @use 'tokens' as *;
 
 // 업로드·PSD 확인·만들기 설정 (UploadPanel / SummaryPanel / SettingsPanel)
-// main.scss 보다 먼저 들어가므로 .panel·.btn 을 덮는 규칙은 클래스 두 개로 쓴다
+// main.scss 보다 먼저 들어가므로 .panel·.its-btn 을 덮는 규칙은 클래스 두 개로 쓴다
 
 // .panel--tight: 예전엔 안쪽 여백을 0.75rem 1rem 으로 줄였지만, 다른 패널과 같은 여백(.panel $sp-5)으로 둔다 (2026-11-25 사용자)
 
@@ -97,6 +97,7 @@
 }
 
 // ── PSD 확인
+.its-notice.ready-notice { margin: 0; } // 「문제 없이 바로 만들 수 있습니다」 — 모양은 its-ui Notice
 .ready {
   padding: 0.75rem 1rem;
 
@@ -154,9 +155,9 @@
   &__meta { margin: 0 0 0.75rem; font-variant-numeric: tabular-nums; }
 }
 
-// 미리보기 칸 — 탭(글자 뺀 배경 / PSD 합성)과 그림 사이, 그림과 설명 사이를 띄운다 (.seg 아래 여백을 뺀 뒤 붙어 보이던 것 보정)
+// 미리보기 칸 — 탭(글자 뺀 배경 / PSD 합성)과 그림 사이, 그림과 설명 사이를 띄운다 (.its-segmented 아래 여백을 뺀 뒤 붙어 보이던 것 보정)
 .summary__preview {
-  .seg { margin-bottom: $sp-3; }
+  .its-segmented { margin-bottom: $sp-3; }
   > .hint { margin-top: $sp-3; }
 }
 
@@ -269,7 +270,7 @@
     font-size: $fs-sm;
     cursor: pointer;
     &:hover:not([data-state="checked"]) { background: var(--slate-a3); color: var(--ink); }
-    &[data-state="checked"] { border-color: var(--indigo-9); box-shadow: inset 0 0 0 1px var(--indigo-9); color: var(--ink); font-weight: 600; }
+    &[data-state="checked"] { border-color: var(--acc); box-shadow: inset 0 0 0 1px var(--acc); color: var(--ink); font-weight: 600; }
   }
   &__market {
     min-width: 16rem;
@@ -299,7 +300,7 @@
 
 // 판매처: 고도몰/오픈마켓 선택(Seg) + 목록 드롭다운 — 한 줄, 좁으면 줄바꿈
 .setup__channel-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-.setup__channel-row > .sel { flex: 0 1 15rem; min-width: 0; }
+.setup__channel-row > .sel, .setup__channel-row > .sel-dd { flex: 0 1 15rem; min-width: 0; }
 
 // 고급 설정
 .adv {
@@ -321,7 +322,8 @@
     margin: 0;
     display: grid;
     gap: 0.25rem;
-    code { font-size: $fs-sm; color: var(--ink); word-break: break-all; }
+    // its-ui 전역 code 모양(카드색 바탕)이 격자 칸 전체로 늘어나 입력칸처럼 보이지 않게 글자 폭만 (여백 점검 2026-12-01)
+    code { justify-self: start; font-size: $fs-sm; color: var(--ink); word-break: break-all; }
     small { color: var(--sub); font-size: $fs-xs; }
   }
 }
@@ -347,7 +349,7 @@
 
 // 큰 만들기 버튼
 // Radix Themes Button 크기 4 (48px)
-.btn.btn--go {
+.its-btn.btn--go {
   height: 3rem;
   padding: 0 $sp-5;
   font-size: $fs-lg;
@@ -414,7 +416,8 @@
     dd.setrow__strong { color: var(--ink); font-weight: 700; }
     .setrow__rev { color: var(--sub); font-weight: 400; }
     // 주소 가운데 줄임 — 앞만 줄고 끝 폴더는 늘 보임 (MidClip)
-    .midclip { display: flex; min-width: 0; max-width: 100%; }
+    // its-ui 전역 code 모양(바탕·좌우 0.25rem)을 끈다 — 이름(dt)과 글자 시작선이 4px 어긋나서 (여백 점검 2026-12-01)
+    .midclip { display: flex; min-width: 0; max-width: 100%; padding: 0; background: none; }
     .midclip__head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .midclip__tail { flex: none; white-space: nowrap; }
   }
@@ -444,7 +447,7 @@
   gap: $sp-2;
   align-content: start;
   > span { font-size: 0.75rem; color: var(--sub); font-weight: 500; }
-  > .seg { justify-self: start; }
+  > .its-segmented { justify-self: start; }
   > small { margin-top: calc(#{$sp-row} - #{$sp-2}); }
 }
 // 게시판 폴더 직접 입력 (목록이 없는 쇼핑몰) — 드롭다운(.sel)과 같은 폭으로 토글 옆에

@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { Dialog } from 'radix-ui';
 import { FileUp } from 'lucide-react';
-import { Button } from './Button';
+import { Button, RadioGroup } from '@its-mkt/its-ui';
 import { listInfo, platformLabel, sameFile, type Job } from '../lib/jobs';
 import { fmtBytes } from '../lib/util';
 import { listDate } from '../lib/time';
@@ -32,6 +32,9 @@ export default function ReplacePsdDialog({ file, jobs, onClose, onReplace, onOpe
   const job = jobs.find((j) => j.id === pick) ?? null;
   const same = !!(job && file && sameFile(job, file));
   const many = jobs.length > 1;
+  /** 작업 한 줄 설명 — 판매처 · 날짜 · 지금 PSD (· 등록됨) */
+  const jobMeta = (j: Job) =>
+    `${j.settings?.channel ? platformLabel({ channel: j.settings.channel, market: j.settings.market }) : ''} · ${listDate(j.updatedAt)} · 지금 PSD ${j.fileName} (${fmtBytes(j.fileSize)})${j.note?.link ? ' · 등록됨' : ''}`;
   const info = job ? listInfo(job) : null;
   const run = (fn: () => void) => {
     onClose();
@@ -40,29 +43,34 @@ export default function ReplacePsdDialog({ file, jobs, onClose, onReplace, onOpe
   return (
     <Dialog.Root open={!!file && !!jobs.length} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="dlg__overlay" />
-        <Dialog.Content className="dlg psdswap">
-          <Dialog.Title className="dlg__title">{onNew ? '같은 제품의 작업이 있습니다' : 'PSD 교체'}</Dialog.Title>
+        <Dialog.Overlay className="its-modal-backdrop its-dialog-backdrop" />
+        <Dialog.Content className="its-modal its-dialog psdswap">
+          <Dialog.Title className="its-modal-title">{onNew ? '같은 제품의 작업이 있습니다' : 'PSD 교체'}</Dialog.Title>
           <Dialog.Description className="dlg__sub">
             새 PSD: {file?.name} · {file ? fmtBytes(file.size) : ''}
           </Dialog.Description>
           {many && <p className="hint">PSD 를 바꿀 작업을 고르세요. 고르지 않은 작업(다른 판매처용 복제 등)은 옛 PSD 그대로 남습니다.</p>}
-          <ul className="psdswap__list">
-            {jobs.map((j) => (
-              <li key={j.id}>
-                <label className={`psdswap__job${pick === j.id ? ' is-on' : ''}`}>
-                  {many && <input type="radio" name="psdswap" checked={pick === j.id} onChange={() => setPick(j.id)} />}
+          {/* 여러 작업 중 하나 고르기 — its-ui RadioGroup (방향키로 옮겨 고름, 2026-12-01). 하나뿐이면 고를 것 없이 그 작업만 보인다 */}
+          {many ? (
+            <RadioGroup
+              className="psdswap__list"
+              aria-label="PSD 를 바꿀 작업"
+              value={pick ?? ''}
+              onChange={setPick}
+              options={jobs.map((j) => ({ value: j.id, label: <b>{nameOf(j)}</b>, description: jobMeta(j) }))}
+            />
+          ) : (
+            <ul className="psdswap__list">
+              {jobs.map((j) => (
+                <li key={j.id} className="psdswap__job">
                   <span className="psdswap__name">
                     <b>{nameOf(j)}</b>
-                    <small>
-                      {j.settings?.channel ? platformLabel({ channel: j.settings.channel, market: j.settings.market }) : ''} · {listDate(j.updatedAt)} · 지금 PSD {j.fileName} ({fmtBytes(j.fileSize)})
-                      {j.note?.link ? ' · 등록됨' : ''}
-                    </small>
+                    <small>{jobMeta(j)}</small>
                   </span>
-                </label>
-              </li>
-            ))}
-          </ul>
+                </li>
+              ))}
+            </ul>
+          )}
           {job && file && same ? (
             <p className="hint">이 작업의 PSD 와 이름·크기가 같습니다 — 바꿀 것이 없으니 그 작업을 이어서 엽니다.</p>
           ) : (

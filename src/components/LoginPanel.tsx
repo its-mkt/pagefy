@@ -1,7 +1,7 @@
 // 로그인 — 회사 계정(광고 인사이트와 같은 계정). 가입·승인 요청·비밀번호 찾기는 광고 인사이트 화면에서 한다
 import { useEffect, useState } from 'react';
 import { Dialog } from 'radix-ui';
-import { Button } from './Button';
+import { Button, TextInput, ButtonLink } from '@its-mkt/its-ui';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, toLoginEmail, type Role } from '../lib/supabase';
 import { Check, Lock } from 'lucide-react';
@@ -39,7 +39,7 @@ export default function LoginPanel({ session, role }: { session: Session | null;
       <GateShell icon={<Lock />} title={m.msg} desc={m.next}>
         <div className="gate__actions">
           <span className="gate__account">{session.user.email}</span>
-          {m.go && <a className="btn btn--primary" href={ACCOUNT_URL}>{m.go}</a>}
+          {m.go && <ButtonLink variant="primary" href={ACCOUNT_URL} target="_self">{m.go}</ButtonLink>}
           <Button  onClick={() => supabase.auth.signOut()}>로그아웃</Button>
         </div>
       </GateShell>
@@ -51,21 +51,21 @@ export default function LoginPanel({ session, role }: { session: Session | null;
       <form className="gate__form" onSubmit={login}>
         <label className="gate__field">
           <span>이메일 <em className="req" title="필수 입력">*</em></span>
-          <input className={`gate__input${err ? ' is-err' : ''}`} name="username" placeholder="이메일" value={id} onChange={(e) => setId(e.target.value)} autoComplete="username" autoFocus required aria-required="true" />
+          <TextInput className={`gate__input${err ? ' is-err' : ''}`} name="username" placeholder="이메일" value={id} onChange={(e) => setId(e.target.value)} autoComplete="username" autoFocus required aria-required="true" />
         </label>
         <label className="gate__field">
           <span>비밀번호 <em className="req" title="필수 입력">*</em></span>
-          <input className={`gate__input${err ? ' is-err' : ''}`} type="password" name="password" placeholder="비밀번호" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required aria-required="true" />
+          <TextInput className={`gate__input${err ? ' is-err' : ''}`} type="password" name="password" placeholder="비밀번호" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" required aria-required="true" />
         </label>
         {err && <p className="gate__error" role="alert">{err}</p>}
-        <Button variant="primary" className="gate__submit" disabled={busy}>{busy ? '확인 중...' : '로그인'}</Button>
+        <Button type="submit" variant="primary" className="gate__submit" loading={busy}>{busy ? '확인 중...' : '로그인'}</Button>
       </form>
       {/* 비밀번호 찾기·가입은 광고 인사이트 접속 화면에서 (?reset=1 = 비밀번호 찾기로 바로 열림) */}
       <p className="gate__method">
-        <a className="link-btn" href={`${ACCOUNT_URL}?reset=1`}>비밀번호를 잊으셨나요?</a>
+        <ButtonLink variant="link" href={`${ACCOUNT_URL}?reset=1`} target="_self">비밀번호를 잊으셨나요?</ButtonLink>
       </p>
       <p className="gate__switch">
-        계정이 없으신가요? <a className="link-btn" href={ACCOUNT_URL}>회원가입</a>
+        계정이 없으신가요? <ButtonLink variant="link" href={ACCOUNT_URL} target="_self">회원가입</ButtonLink>
       </p>
     </GateShell>
   );
@@ -88,12 +88,12 @@ export function AccessChecking() {
     // open 만 주고 onOpenChange 가 없어 Esc·바깥 클릭으로 닫히지 않는다
     <Dialog.Root open>
       <Dialog.Portal>
-        <Dialog.Overlay className="dlg__overlay access-checking__overlay" />
-        <Dialog.Content className="dlg access-checking">
+        <Dialog.Overlay className="its-modal-backdrop its-dialog-backdrop access-checking__overlay" />
+        <Dialog.Content className="its-modal its-dialog access-checking">
           <div className="gate__icon access-checking__icon">
             <Lock aria-hidden="true" />
           </div>
-          <Dialog.Title className="dlg__title">접속 권한을 확인하고 있습니다</Dialog.Title>
+          <Dialog.Title className="its-modal-title">접속 권한을 확인하고 있습니다</Dialog.Title>
           <Dialog.Description className="gate__desc" role="status">
             {slow ? (
               <>

@@ -32,7 +32,7 @@ import { localizeHtml } from '../lib/images';
 import { PRETENDARD_CSS_URL } from '../lib/fontLock';
 import { godoMaxWidth } from '../../shared/width';
 import { marketWidth } from '../../shared/markets';
-import { Button } from './Button';
+import { Button, Spinner } from '@its-mkt/its-ui';
 import { Fold } from './ui';
 import Elapsed from './Elapsed';
 
@@ -259,17 +259,17 @@ export default function ReviewPanel({ result, loaded, html, onDone, onBusy, onPl
       <p className="review__busy" role="status" aria-live="polite">
         {codeBusy ? (
           <>
-            <span className="spinner" aria-hidden="true" />
+            <Spinner size="sm" label={null} />
             변환된 마크업을 재검증하고 있습니다 — {step! + 1}/4 {REVIEW_STEPS[step!].title}
           </>
         ) : shot.s === 'run' ? (
           <>
-            <span className="spinner" aria-hidden="true" />
+            <Spinner size="sm" label={null} />
             PSD 원본과 나란히 보려고 만든 HTML 화면을 찍고 있습니다 — 4/4 준비
           </>
         ) : aiBusy ? (
           <>
-            <span className="spinner" aria-hidden="true" />
+            <Spinner size="sm" label={null} />
             Claude 가 마크업을 정밀 재검증하고 있습니다 — 4/4 판단 검토 (보통 30초~1분{ai.chars ? ` · 받는 중 ${ai.chars.toLocaleString()}자` : ''})
           </>
         ) : (

@@ -1,29 +1,31 @@
 // 디자인 토큰 — 색은 Radix Colors 12단계(_radix-colors.scss, @radix-ui/colors)를 Radix Themes 쓰임대로 연결한다.
 // 모양 원칙: 모서리 0, 면은 테두리 없이 바탕 대비로 구분, 떠 있는 상자만 그림자. (2026-11-24 전에는 광고 인사이트와 같은 값이었음)
+@use 'sass:map';
 @use 'radix-colors' as *;
 $font: 'Pretendard Variable', 'Pretendard', 'Malgun Gothic', system-ui, sans-serif;
 $mono: 'D2Coding', Consolas, 'Courier New', monospace;
 
 // 의미 토큰 → Radix 색 단계 (밝은·어두운 테마 공통 — 단계 값이 테마마다 바뀐다)
 @mixin semantic {
-  // 글자 3단계: 제목·강조(12) > 본문(12 와 11 사이) > 보조(11). Radix 는 12/11 두 단계라 본문만 사이 값
-  --ink: var(--slate-12);
-  --ink2: color-mix(in oklab, var(--slate-12) 55%, var(--slate-11));
-  --sub: var(--slate-11);
+  // 사내 공용 라이브러리 its-ui(@its-mkt/its-ui) 토큰에 잇는다 (2026-12-01) — 색은 its-ui 가 정하고(라이트·다크 모두),
+  // pagefy 이름은 별칭으로만 남긴다. 새 규칙도 이 별칭을 쓴다. 회색 단계(--slate-*)는 아직 Radix Colors 그대로 (its-ui 에 같은 단계가 없음)
+  --ink: var(--its-ink);
+  --ink2: var(--its-ink2);
+  --sub: var(--its-sub);
   --tile: var(--slate-a2); // 패널 안 칸·목록 줄 바탕 (밝은 테마는 옅은 회색, 어두운 테마는 한 단계 밝게 — 페이지 바탕 --bg 와 따로)
-  --line: var(--slate-a5); // 구분선·표 줄 (Radix Separator 는 a6 — 촘촘한 표가 많아 한 단계 옅게)
-  --line2: var(--slate-a7); // 입력칸 테두리 (Radix surface)
-  --acc: var(--indigo-9);
-  --acchover: var(--indigo-10);
-  --accbg: var(--indigo-a3);
-  --accink: var(--indigo-11);
-  --ok: var(--green-11);
-  --okbg: var(--green-a3);
-  --err: var(--red-11);
+  --line: var(--its-line); // 구분선·표 줄
+  --line2: var(--its-line2); // 입력칸 테두리
+  --acc: var(--its-acc);
+  --acchover: color-mix(in srgb, var(--its-acc) 88%, #000); // its-ui 강조 버튼 hover 와 같은 값
+  --accbg: var(--its-accbg);
+  --accink: var(--its-accink);
+  --ok: var(--its-ok);
+  --okbg: var(--its-okbg);
+  --err: var(--its-err);
   --errsolid: var(--red-9);
-  --errbg: var(--red-a3);
-  --warn: var(--amber-11);
-  --warnbg: var(--amber-a3);
+  --errbg: var(--its-errbg);
+  --warn: var(--its-warn);
+  --warnbg: var(--its-warnbg);
 }
 
 // 안내 상자 — Radix Themes Callout (soft): 같은 색 계열 a3 바탕 + a11 글자, 테두리·왼쪽 띠 없음
@@ -50,12 +52,15 @@ $fs-sm: 0.8125rem; // 13px — 칸 이름·목록 글자·보조 제목
 $fs-md: 0.875rem; // 14px — 본문·단추·강조 이름
 $fs-lg: 1.125rem; // 18px — 칸 제목 (패널 안 큰 글자)
 
-// 입력칸 겉모양 — 흰 바탕 + 회색 a7 테두리, 초점은 강조 8단계 2px 테두리 (Radix surface, _radix.scss %surface·%focus 와 같은 값)
-// 입력칸마다 따로 적지 않고 이것을 쓴다 (설정 폼 · 변환 내역 거르기 · 로그인 · 관리 상한 · 공유 폴더 이름)
+// 입력칸 겉모양 — its-ui TextInput(.its-input)과 같은 값: 카드 바탕 + --line2 테두리, 초점은 테두리만 강조색 (2026-12-01)
+// 입력칸은 TextInput·Textarea 를 쓰고, 이 믹스인은 그 위에 pagefy 크기 규칙이 덮을 때·its-ui 에 없는 칸(글자 크기 칸 등)에 쓴다
 @mixin field($bg: var(--card)) {
   border: 1px solid var(--line2);
+  border-radius: 0;
   background: $bg;
-  &:focus { outline: 2px solid var(--indigo-8); outline-offset: -1px; border-color: var(--line2); box-shadow: none; }
+  color: var(--ink);
+  &::placeholder { color: var(--sub); }
+  &:focus { outline: none; border-color: var(--acc); box-shadow: none; }
 }
 
 // 상세 HTML 바깥 배경 — 연한 체크무늬(투명 표시). editorSim.ts 의 CHECKER_BG 와 같은 무늬 (미리보기·수정·에디터 테스트 통일, 2026-11-26)
@@ -65,17 +70,28 @@ $fs-lg: 1.125rem; // 18px — 칸 제목 (패널 안 큰 글자)
   background-size: 16px 16px;
 }
 
+// 한 문단짜리 안내는 its-ui Notice 를 쓰고, 제목·목록·단추가 든 안내 상자만 이 믹스인을 쓴다 (2026-12-01)
+// 색·테두리는 its-ui .its-notice 와 같은 값: amber = warn · red = error · green = ok · indigo = 강조(안내, its-ui 에는 없는 톤)
 @mixin callout($s) {
-  background: var(--#{$s}-a3);
-  color: var(--#{$s}-a11);
-  border: 0;
+  $tone: map.get((amber: warn, red: err, green: ok, indigo: acc), $s);
+  @if $s == indigo {
+    background: var(--its-accbg);
+    color: var(--its-accink);
+  } @else if $s == green {
+    background: var(--its-okbg);
+    color: var(--its-okink);
+  } @else {
+    background: var(--its-#{$tone}bg);
+    color: var(--its-#{$tone});
+  }
+  border: 1px solid color-mix(in srgb, var(--its-#{$tone}) 35%, transparent);
 }
 
 @mixin light {
   @include radix-light;
-  // 의미 토큰 → Radix 색 단계 (Radix Themes 와 같은 쓰임: 9 진한 색 · a3 옅은 바탕 · 11 글자 · a6/a7 테두리)
-  --bg: var(--slate-2);
-  --card: #fff;
+  // 바탕·글자·강조는 its-ui 토큰(semantic), 회색 단계는 Radix Colors
+  --bg: var(--its-bg);
+  --card: var(--its-card);
   @include semantic;
   --stage: #2a2d33; // 미리보기 뒤 어두운 판
   --code-bg: #1e2128;
@@ -86,8 +102,8 @@ $fs-lg: 1.125rem; // 18px — 칸 제목 (패널 안 큰 글자)
 
 @mixin dark {
   @include radix-dark;
-  --bg: var(--slate-1);
-  --card: var(--slate-2);
+  --bg: var(--its-bg);
+  --card: var(--its-card);
   @include semantic;
   --stage: #0d0f13;
   --code-bg: #0d0f13;

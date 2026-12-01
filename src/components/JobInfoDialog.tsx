@@ -1,6 +1,6 @@
 // 변환 내역 「⋯ → 작업 정보 편집…」 — 담당자 · 메모 · 테스트 표시만 PSD 를 열지 않고 고친다 (마크업 결과에는 영향 없음)
 import { useEffect, useState } from 'react';
-import { Button } from './Button';
+import { Button } from '@its-mkt/its-ui';
 import { Dialog } from 'radix-ui';
 import { okLink, type Job, type JobNote } from '../lib/jobs';
 import JobInfoFields, { hasAssignee } from './JobInfoFields';
@@ -46,9 +46,9 @@ export default function JobInfoDialog({ job, onClose, onSave }: { job: Job | nul
   return (
     <Dialog.Root open={!!job} onOpenChange={(o) => !o && !saving && onClose()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="dlg__overlay" />
-        <Dialog.Content className="dlg jobinfo" onEscapeKeyDown={(e) => saving && e.preventDefault()} onPointerDownOutside={(e) => saving && e.preventDefault()}>
-          <Dialog.Title className="dlg__title">작업 정보 편집</Dialog.Title>
+        <Dialog.Overlay className="its-modal-backdrop its-dialog-backdrop" />
+        <Dialog.Content className="its-modal its-dialog jobinfo" onEscapeKeyDown={(e) => saving && e.preventDefault()} onPointerDownOutside={(e) => saving && e.preventDefault()}>
+          <Dialog.Title className="its-modal-title">작업 정보 편집</Dialog.Title>
           <Dialog.Description className="dlg__sub">
             {name}
             {creator ? ` · 만든 사람 ${creator}` : ''} · 변환 이력에만 보이고 마크업에는 영향 없음
@@ -74,8 +74,7 @@ export default function JobInfoDialog({ job, onClose, onSave }: { job: Job | nul
                   취소
                 </Button>
               </Dialog.Close>
-              <Button type="submit" size="sm" variant="primary" disabled={saving}>
-                {saving && <span className="spinner" aria-hidden="true" />}
+              <Button type="submit" size="sm" variant="primary" loading={saving}>
                 저장
               </Button>
             </div>

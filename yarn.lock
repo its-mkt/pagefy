@@ -195,6 +195,14 @@
   resolved "https://registry.yarnpkg.com/@floating-ui/utils/-/utils-0.2.12.tgz#afefe785949f16ac4cdd1e695935a321572dd56a"
   integrity sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==
 
+"@its-mkt/its-ui@~1.1.0":
+  version "1.1.0"
+  resolved "https://registry.yarnpkg.com/@its-mkt/its-ui/-/its-ui-1.1.0.tgz#457b0b24905533d58bfcd21ec74795d21c522bc0"
+  integrity sha512-yj0yEJLh+YF/vr6m1zfYwGCdoZfGLhajbqdhd3BcDvKDxePWUx9r3RyYsH66rphOrMf3AFVa1TRwvPTiI7i0/Q==
+  dependencies:
+    lucide-react "^1.84.0"
+    radix-ui "^1.8.1"
+
 "@jridgewell/sourcemap-codec@^1.5.5":
   version "1.6.0"
   resolved "https://registry.yarnpkg.com/@jridgewell/sourcemap-codec/-/sourcemap-codec-1.6.0.tgz#f4c663e862f06dc98ca4d453862c46902789a18d"
@@ -2138,6 +2146,11 @@ lucide-react@^1.80.0:
   version "1.80.0"
   resolved "https://registry.yarnpkg.com/lucide-react/-/lucide-react-1.80.0.tgz#fe9759dfcb5fcf54c17bd794ba3c8b7ce86ef19e"
   integrity sha512-f9cQkUMFp2ZrOek9FucpRqQVI67gT09clXcHs3yCvdhJnsK4RW4og/rqoC0YAHd6FV/GPkeiIR3Rdxr2pPRwHA==
+
+lucide-react@^1.84.0:
+  version "1.85.0"
+  resolved "https://registry.yarnpkg.com/lucide-react/-/lucide-react-1.85.0.tgz#876dfb5cad9804408ec91aeff2847303a186b658"
+  integrity sha512-LKMsNNmDCJnnx/sPm5A4HrOXN/x/+nxfxwaud7s2Z7RX7mukpJyyySCH10bO0PIDQvQofMOIoBzd6q7CxMxGiQ==
 
 magic-string@^0.30.17:
   version "0.30.21"

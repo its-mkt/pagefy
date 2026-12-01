@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -16,6 +17,9 @@ export default defineConfig(({ command }) => ({
     proxy: { '/api': { target: `http://127.0.0.1:${API_PORT}`, changeOrigin: true } },
   },
   worker: { format: 'es' },
+  // its-ui 1.1.0 부터 컴포넌트를 불러오면 style.css 도 함께 불러온다 → 테스트(Node)는 node_modules 의 .css 를 못 읽어
+  // 그 컴포넌트를 쓰는 테스트 파일이 통째로 실패한다. its-ui 는 vitest 가 변환하게 해 CSS 를 처리시킨다 (2026-12-01)
+  test: { server: { deps: { inline: ['@its-mkt/its-ui'] } } },
   build: {
     rolldownOptions: {
       output: {
@@ -24,7 +28,7 @@ export default defineConfig(({ command }) => ({
           groups: [
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 30 },
             { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/, priority: 20 },
-            { name: 'ui', test: /node_modules[\\/](radix-ui|@radix-ui|lucide-react|@floating-ui)[\\/]/, priority: 10 },
+            { name: 'ui', test: /node_modules[\\/](radix-ui|@radix-ui|lucide-react|@floating-ui|@its-mkt)[\\/]/, priority: 10 },
             { name: 'vendor', test: /node_modules[\\/]/, priority: 0 },
           ],
         },
